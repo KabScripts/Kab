@@ -2192,3 +2192,577 @@ arrow.Fong = Enum.Font.GothamBold
 arrow.TexteSize = 12
 arrow.ZIndex = 9
 arrow.Parent = header
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -12, 0, heightOpen - 46)
+scroll.Position = UDim2.fromOffset(6, 40)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 3
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.ZIndex = 8
+scroll.Parent = box
+
+local lau = Intance.new("UIListLayout")
+lay.Padding = UDim.new(0, 4)
+lay.Parent = scroll
+
+local open = false
+local api = {}
+
+function api.SentOpen(value)
+ Open = value
+ arrow.Text = open and "▲" or "▼"
+ tween(box, 0.18, {Size = UDim2.new(1, 0, 0, open and heightOpen or 38) }) end
+
+function api.SetText(text)
+ title.Text = text
+end
+
+function api.SetOptions(list)
+ for _, c in ipairs(scroll:GetChildren()) do
+  if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
+end
+if #list == 0 then
+ local empty = Instance.new("TextLabel")
+ empty.Size = UDim2.new(1, -6, 0, 26)
+ empty.BackgroundTransparency = 1
+ empty.Text = " Nada detectado"
+ empty.TextColor3 = CONFIG.Textmuted
+ empty.Font = Enum.Font.Gotham
+ empty.TextSize = 12
+ empty.TextXAlignment = Enum.TextXAlignment.left
+ empty.ZIndex = 9
+ empty.Parent = scroll
+ return
+End
+for _, item in ipairs(list) do
+ local opt = Instance.new("TextButton")
+ opt.Size = UDim2.new(1, -6, 0, 28)
+ opt.BackgroundColor3 = Color3.fromRGab(22, 30, 52)
+ Opt.BackgroundTransparency = 0.20
+ opt.Text = "  " . . item.Text
+ opt.TextColor3 = CONFIG.Textwhite
+ opt.Font = Enum.Font.GothamMedium
+ opt.TextSize = 12
+ opt.TextXAlignment = Enum.TextXAlignment.Left
+ opt.ZIndex = 9
+ opt.Parent = scroll
+ addCorner(opt, 6)
+ track(opt.MouseButton1Click:Connect(function()
+  api.SetText(item.Text)
+  api.SetOpen(false)
+  if item.Onpick then item.OnPick() end
+  end))
+ end
+end
+
+track(header.MouseButton1Click:Connect(function()
+ api.SetOpen(not open)
+end))
+
+ return api
+end
+
+--// ---------- pestaña Farmeo ----------
+local FarmPage = UI.CreateTab("Farmeo")
+createSectionHeader(FarmPage, "ARMA DE COMBATE")
+
+local WeaponDropdown = createDropdown(FarmPage, "Arma automática", 164)
+
+local function refreshWeaponList()
+	local options = {}
+	local covered = {}
+
+	for _, w in ipairs(getWeapons()) do
+		local cat = classifyTool(w.Name)
+		if cat then
+			covered[cat] = true
+			table.insert(options, {
+				Text = w.Name,
+				OnPick = function()
+					State.Weapon = cat
+					State.Tool = w.Name
+					Combat.Equipped = nil
+					ensureWeapon()
+					noticeText = "Arma: " .. w.Name
+				end,
+			})
+		end
+	end
+
+	for _, key in ipairs(CONFIG.WeaponOrder) do
+		if not covered[key] then
+			local def = CONFIG.Weapons[key]
+			table.insert(options, {
+				Text = def.Label .. " (automática)",
+				OnPick = function()
+					State.Weapon = key
+					State.Tool = nil
+					Combat.Equipped = nil
+					ensureWeapon()
+					noticeText = "Arma: " .. def.Label
+				end,
+			})
+		end
+	end
+
+	WeaponDropdown.SetOptions(options)
+end
+
+refreshWeaponList()
+
+do
+	local picked = autoPickWeapon()
+	if picked then
+		WeaponDropdown.SetText(picked.Name)
+		noticeText = "Arma detectada: " .. picked.Name
+	else
+		WeaponDropdown.SetText("Sin armas en el inventario")
+	end
+end
+
+createSectionHeader(FarmPage, "OPCIONES DE FARMEO")
+
+local farmToggle
+farmToggle = createToggleCard(FarmPage, "Farmeo de nivel", "Vuela sobre el NPC más fuerte y le golpea con autoclicker mientras está fuera de su alcance.", function(on)
+	if on and not State.Weapon then
+		setBottomNotice(true, "Elige un arma primero")
+		farmToggle.Set(false, true)
+		return
+	end
+	if on then turnOffOthers("AutoFarm") end
+	State.AutoFarm = on
+	if on then
+		Fly.setActive(true)
+		lastQuest = 0
+		Quest.Until = 0
+		Combat.Equipped = nil
+		ensureWeapon()
+		noticeText = "Farmeo activado"
+	else
+		Combat.Aim = nil
+		if not anyMovement() then Fly.setActive(false) end
+		noticeText = nil
+		setBottomNotice(false)
+	end
+end)
+Toggles.AutoFarm = farmToggle
+
+local chestToggle
+chestToggle = createToggleCard(FarmPage, "Auto cofres", "Recorre el mapa volando y abre cofres sin límite de rango.", function(on)
+	if on then turnOffOthers("AutoChest") end
+	State.AutoChest = on
+	if on then
+		Fly.setActive(true)
+		noticeText = "Buscando cofres"
+	else
+		Chest.Current, Chest.Until = nil, 0
+		if not anyMovement() then Fly.setActive(false) end
+		noticeText = nil
+		setBottomNotice(false)
+	end
+end)
+Toggles.AutoChest = chestToggle
+
+local bossToggle
+bossToggle = createToggleCard(FarmPage, "Auto jefes", "Vuela a los jefes del mar actual y los ataca con el arma elegida, sin importar el nivel.", function(on)
+	if on and not State.Weapon then
+		setBottomNotice(true, "Elige un arma primero")
+		bossToggle.Set(false, true)
+		return
+	end
+	if on then turnOffOthers("AutoBoss") end
+	State.Boss = on
+	if on then
+		Fly.setActive(true)
+		Combat.Equipped = nil
+		ensureWeapon()
+		noticeText = "Buscando jefes"
+	else
+		Combat.Aim = nil
+		if not anyMovement() then Fly.setActive(false) end
+		noticeText = nil
+		setBottomNotice(false)
+	end
+end)
+Toggles.AutoBoss = bossToggle
+
+--// ---------- pestaña Raids y ESP ----------
+local RaidPage = UI.CreateTab("Raids y ESP")
+createSectionHeader(RaidPage, "RAIDS Y VISUALIZACIÓN")
+
+local raidToggle
+raidToggle = createToggleCard(RaidPage, "Auto raids", "Vuela al portal de raid más cercano y lo activa.", function(on)
+	if on then turnOffOthers("AutoRaid") end
+	State.Raid = on
+	if on then
+		Fly.setActive(true)
+		noticeText = "Buscando raid"
+	else
+		if not anyMovement() then Fly.setActive(false) end
+		noticeText = nil
+		setBottomNotice(false)
+	end
+end)
+Toggles.AutoRaid = raidToggle
+
+createToggleCard(RaidPage, "ESP de islas", "Muestra el nombre de cada isla y su distancia en tiempo real.", function(on)
+	State.ESP = on
+	if on then
+		setESP(false)
+		noticeText = "Buscando islas para el ESP"
+		task.spawn(function()
+			for _ = 1, 25 do
+				if not State.ESP then return end
+				scanIslands()
+				if #Scan.islands > 0 then break end
+				task.wait(0.6)
+			end
+			if State.ESP then setESP(true) end
+		end)
+	else
+		setESP(false)
+		setBottomNotice(false)
+	end
+end)
+
+--// ---------- pestaña Teleport ----------
+local TeleportPage = UI.CreateTab("Teleport")
+createSectionHeader(TeleportPage, "SELECCIÓN DE DESTINO")
+
+local IslandDropdown = createDropdown(TeleportPage, "Seleccionar isla...", 164)
+
+refreshDropdown = function()
+	local list = {}
+	for _, isl in ipairs(Scan.islands) do
+		table.insert(list, {
+			Text = isl.Display,
+			OnPick = function()
+				selectedIsland = isl
+				if TP.Active then startTeleport(isl) end
+			end,
+		})
+	end
+	IslandDropdown.SetOptions(list)
+end
+
+local teleportToggle
+teleportToggle = createToggleCard(TeleportPage, "Activar teleport", "Vuela a la isla elegida, aterriza y bloquea al personaje.", function(on)
+	if on then
+		if not selectedIsland or not selectedIsland.Object.Parent then
+			setBottomNotice(true, "Elige una isla primero")
+			teleportToggle.Set(false, true)
+			return
+		end
+		if not startTeleport(selectedIsland) then
+			setBottomNotice(true, "No se pudo calcular el aterrizaje")
+			teleportToggle.Set(false, true)
+			return
+		end
+		turnOffOthers("Teleport")
+	else
+		stopTeleport()
+		setBottomNotice(false)
+	end
+end)
+Toggles.Teleport = teleportToggle
+
+--// ---------- pestaña Ajustes ----------
+local SettingsPage = UI.CreateTab("Ajustes")
+createSectionHeader(SettingsPage, "TAMAÑO DE LA INTERFAZ")
+
+do
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 86)
+	card.BackgroundColor3 = CONFIG.CardBg
+	card.BackgroundTransparency = 0.22
+	card.BorderSizePixel = 0
+	card.ZIndex = 7
+	card.Parent = SettingsPage
+	addCorner(card, 10)
+	addStroke(card, Color3.fromRGB(90, 120, 180), 1.1, 0.55)
+
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.new(1, -24, 0, 22)
+	t.Position = UDim2.fromOffset(12, 8)
+	t.BackgroundTransparency = 1
+	t.Text = "Tamaño de la interfaz"
+	t.TextColor3 = CONFIG.TextWhite
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 13
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.ZIndex = 8
+	t.Parent = card
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -24, 0, 34)
+	row.Position = UDim2.fromOffset(12, 40)
+	row.BackgroundTransparency = 1
+	row.ZIndex = 8
+	row.Parent = card
+
+	local rLay = Instance.new("UIListLayout")
+	rLay.FillDirection = Enum.FillDirection.Horizontal
+	rLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	rLay.Padding = UDim.new(0, 8)
+	rLay.Parent = row
+
+	local buttons = {}
+	local function applySize(key)
+		tween(UI.MainUIScale, 0.20, { Scale = CONFIG.SizeScales[key] or 1.0 })
+		for k, data in pairs(buttons) do
+			local active = (k == key)
+			tween(data.Btn, 0.15, { BackgroundColor3 = active and Color3.fromRGB(32, 62, 110) or Color3.fromRGB(22, 28, 46) })
+			data.Stroke.Color = active and CONFIG.AccentCyan or Color3.fromRGB(80, 100, 145)
+			data.Stroke.Transparency = active and 0.05 or 0.65
+			data.Btn.TextColor3 = active and CONFIG.TextWhite or CONFIG.TextMuted
+		end
+	end
+
+	for _, opt in ipairs({
+		{ Key = "Pequeno", Text = "Pequeño" },
+		{ Key = "Mediano", Text = "Mediano" },
+		{ Key = "Grande", Text = "Grande" },
+	}) do
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(0.333, -6, 1, 0)
+		b.BackgroundColor3 = Color3.fromRGB(22, 28, 46)
+		b.Text = opt.Text
+		b.TextColor3 = CONFIG.TextMuted
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 12
+		b.ZIndex = 9
+		b.Parent = row
+		addCorner(b, 8)
+		local st = addStroke(b, Color3.fromRGB(80, 100, 145), 1.2, 0.65)
+		buttons[opt.Key] = { Btn = b, Stroke = st }
+		track(b.MouseButton1Click:Connect(function() applySize(opt.Key) end))
+	end
+	applySize("Mediano")
+end
+--// ---------- confirmación, burbuja y arrastre ----------
+do
+	local dimmer = Instance.new("Frame")
+	dimmer.Size = UDim2.fromScale(1, 1)
+	dimmer.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	dimmer.BackgroundTransparency = 0.32
+	dimmer.BorderSizePixel = 0
+	dimmer.Visible = false
+	dimmer.Active = true
+	dimmer.ZIndex = 20
+	dimmer.Parent = UI.MainFrame
+	UI.ConfirmDimmer = dimmer
+
+	local box = Instance.new("Frame")
+	box.Size = UDim2.fromOffset(315, 145)
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.Position = UDim2.fromScale(0.5, 0.5)
+	box.BackgroundColor3 = Color3.fromRGB(15, 20, 34)
+	box.BackgroundTransparency = 0.04
+	box.BorderSizePixel = 0
+	box.ZIndex = 21
+	box.Parent = dimmer
+	addCorner(box, 12)
+	attachLED(addStroke(box, Color3.fromRGB(255, 255, 255), 1.8, 0.1), 45)
+
+	local msg = Instance.new("TextLabel")
+	msg.Size = UDim2.new(1, -28, 0, 56)
+	msg.Position = UDim2.fromOffset(14, 16)
+	msg.BackgroundTransparency = 1
+	msg.Text = "¿Deseas eliminar el script de la pantalla?"
+	msg.TextColor3 = CONFIG.TextWhite
+	msg.Font = Enum.Font.GothamSemibold
+	msg.TextSize = 15
+	msg.TextWrapped = true
+	msg.ZIndex = 22
+	msg.Parent = box
+
+	local okBtn = Instance.new("TextButton")
+	okBtn.Size = UDim2.new(0.5, -20, 0, 38)
+	okBtn.Position = UDim2.new(0, 14, 1, -52)
+	okBtn.BackgroundColor3 = CONFIG.DangerRed
+	okBtn.Text = "Confirmar"
+	okBtn.TextColor3 = CONFIG.TextWhite
+	okBtn.Font = Enum.Font.GothamBold
+	okBtn.TextSize = 14
+	okBtn.ZIndex = 22
+	okBtn.Parent = box
+	UI.ConfirmBtn = okBtn
+	addCorner(okBtn, 8)
+
+	local noBtn = Instance.new("TextButton")
+	noBtn.Size = UDim2.new(0.5, -20, 0, 38)
+	noBtn.Position = UDim2.new(0.5, 6, 1, -52)
+	noBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 78)
+	noBtn.Text = "Cancelar"
+	noBtn.TextColor3 = CONFIG.TextWhite
+	noBtn.Font = Enum.Font.GothamBold
+	noBtn.TextSize = 14
+	noBtn.ZIndex = 22
+	noBtn.Parent = box
+	UI.CancelBtn = noBtn
+	addCorner(noBtn, 8)
+
+	local bubble = Instance.new("TextButton")
+	bubble.Size = UDim2.fromOffset(CONFIG.BubbleSize, CONFIG.BubbleSize)
+	bubble.AnchorPoint = Vector2.new(0.5, 0.5)
+	bubble.Position = UDim2.new(0.08, 0, 0.35, 0)
+	bubble.BackgroundColor3 = CONFIG.DarkSea
+	bubble.Text = "HUB"
+	bubble.TextColor3 = Color3.fromRGB(255, 255, 255)
+	bubble.Font = Enum.Font.GothamBlack
+	bubble.TextSize = 14
+	bubble.AutoButtonColor = false
+	bubble.Visible = false
+	bubble.ZIndex = 30
+	bubble.Parent = UI.ScreenGui
+	UI.HubBubble = bubble
+	addCorner(bubble, math.floor(CONFIG.BubbleSize / 2))
+	attachLED(addStroke(bubble, Color3.fromRGB(255, 255, 255), 2.5, 0), 90)
+end
+
+local ledAngle = 0
+track(RunService.Heartbeat:Connect(function(dt)
+	if #LEDGradients == 0 then return end
+	ledAngle = (ledAngle + dt * 95) % 360
+	for i, grad in ipairs(LEDGradients) do
+		if grad and grad.Parent then grad.Rotation = (ledAngle + (i * 25)) % 360 end
+	end
+end))
+
+local function makeDraggable(handle, target, onTap)
+	local dragging, moved, activeInput = false, false, nil
+	local startPos, startPx = nil, nil
+
+	local function viewport()
+		local cam = Workspace.CurrentCamera
+		return cam and cam.ViewportSize or Vector2.new(1280, 720)
+	end
+
+	track(handle.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1
+			and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		dragging, moved, activeInput, startPos = true, false, input, input.Position
+		local vp = viewport()
+		local p = target.Position
+		startPx = Vector2.new(p.X.Scale * vp.X + p.X.Offset, p.Y.Scale * vp.Y + p.Y.Offset)
+	end))
+
+	track(UserInputService.InputChanged:Connect(function(input)
+		if not dragging or not target.Parent then return end
+		if input ~= activeInput and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+
+		local delta = input.Position - startPos
+		if delta.Magnitude > 8 then moved = true end
+		if not moved then return end
+
+		local vp = viewport()
+		local hw, hh = target.AbsoluteSize.X * 0.5, target.AbsoluteSize.Y * 0.5
+		target.Position = UDim2.fromOffset(
+			math.clamp(startPx.X + delta.X, hw + 6, vp.X - hw - 6),
+			math.clamp(startPx.Y + delta.Y, hh + 6, vp.Y - hh - 40)
+		)
+	end))
+
+	track(UserInputService.InputEnded:Connect(function(input)
+		if not dragging or input ~= activeInput then return end
+		dragging, activeInput, startPos = false, nil, nil
+		if not moved and onTap then onTap() end
+	end))
+end
+
+local function minimizeUI()
+	if Hub.Busy or Hub.Minimized then return end
+	Hub.Busy = true
+	UI.ConfirmDimmer.Visible = false
+	local t = tween(UI.MainFrame, 0.18, { Size = UDim2.fromOffset(0, 0) })
+	t.Completed:Wait()
+	UI.MainFrame.Visible = false
+	Hub.Minimized = true
+	UI.HubBubble.Size = UDim2.fromOffset(0, 0)
+	UI.HubBubble.Visible = true
+	tween(UI.HubBubble, 0.18, { Size = UDim2.fromOffset(CONFIG.BubbleSize, CONFIG.BubbleSize) })
+	Hub.Busy = false
+end
+
+local function restoreUI()
+	if Hub.Busy or not Hub.Minimized then return end
+	Hub.Busy = true
+	local t = tween(UI.HubBubble, 0.14, { Size = UDim2.fromOffset(0, 0) })
+	t.Completed:Wait()
+	UI.HubBubble.Visible = false
+	Hub.Minimized = false
+	UI.MainFrame.Size = UDim2.fromOffset(0, 0)
+	UI.MainFrame.Visible = true
+	tween(UI.MainFrame, 0.20, { Size = UI.BASE_SIZE })
+	Hub.Busy = false
+end
+
+local function destroyUI()
+	Hub.Running = false
+	stopClicker()
+	State.AutoFarm, State.AutoChest, State.Boss, State.Raid, State.ESP = false, false, false, false, false
+	State.Weapon, State.Tool = nil, nil
+	TP.Active, TP.Phase = false, "idle"
+	selectedIsland = nil
+	Chest.Current, Chest.Until = nil, 0
+	Combat.Aim, Combat.Equipped = nil, nil
+	setESP(false)
+	Fly.unlock()
+	Fly.target = nil
+	Fly.setActive(false)
+	pcall(function() RunService:UnbindFromRenderStep("KAB_Aim") end)
+	clearAll(Connections)
+	table.clear(LEDGradients)
+	UI.ScreenGui:Destroy()
+end
+
+makeDraggable(UI.TopBar, UI.MainFrame, nil)
+makeDraggable(UI.HubBubble, UI.HubBubble, restoreUI)
+
+track(UI.MinimizeBtn.MouseButton1Click:Connect(minimizeUI))
+track(UI.CloseBtn.MouseButton1Click:Connect(function()
+	if Hub.Busy then return end
+	UI.ConfirmDimmer.Visible = true
+end))
+track(UI.CancelBtn.MouseButton1Click:Connect(function()
+	UI.ConfirmDimmer.Visible = false
+end))
+track(UI.ConfirmBtn.MouseButton1Click:Connect(destroyUI))
+
+track(LocalPlayer.CharacterAdded:Connect(function()
+	Fly.active, Fly.locked, Fly.target, Fly.holdPosition = false, false, nil, nil
+	Fly.smooth = nil
+	Fly.facing = Vector3.new(0, 0, -1)
+	Fly.speed = 0
+	Fly.aura = nil
+	Fly.savedCollide = nil
+	Chest.Current, Chest.Until = nil, 0
+	TP.Phase = "idle"
+	TP.Active = false
+	Combat.Equipped, Combat.Aim, Combat.Screen = nil, nil, nil
+	local _, _, hum = getChar()
+	if hum then
+		hum.PlatformStand = false
+		hum.WalkSpeed = Fly.savedWalk or 16
+		hum.AutoRotate = true
+	end
+	task.delay(1.5, function()
+		if not Hub.Running then return end
+		refreshWeaponList()
+		local picked = autoPickWeapon()
+		if picked then WeaponDropdown.SetText(picked.Name) end
+	end)
+end))
+
+selectTab("Farmeo")
+local okLoad, loadErr = pcall(scanAll)
+if not okLoad then warn("[KAB] escaneo inicial: " .. tostring(loadErr)) end
+refreshDropdown()
+setBottomNotice(true, "KAB HUB listo · elige arma y opción")
+print("[KAB] interfaz lista")
+startMainLoop()
