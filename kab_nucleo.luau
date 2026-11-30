@@ -1,5 +1,6 @@
 --// KAB HUB · núcleo
 local N = {}
+local Lib, traer = ...
 
 local Jugadores = game:GetService("Players")
 local Run = game:GetService("RunService")
