@@ -19,10 +19,7 @@ local Espacio = workspace
 local okVIM, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
 local GestorVirtual = okVIM and VIM or nil
 
-local firetouchinterest = getgenv().firetouchinterest
-if type(firetouchinterest) ~= "function" then
-	pcall(function() firetouchinterest = firetouchinterest end)
-end
+local firetouchinterest = getgenv().firetouchinterest or _G.firetouchinterest
 
 repeat task.wait(0.1) until ServicioJugadores.LocalPlayer
 local Jugador = ServicioJugadores.LocalPlayer
@@ -496,7 +493,7 @@ local Vuelo = {
 	velGuardada = nil, aura = nil, auraPartes = {},
 }
 
-local Combate = { Herramienta = nil, UltimoAsegurar = 0, UltimoAtaque = 0, UltimaHabilidad = 0, IndiceHabilidad = 0 }
+local Combate = { Actual = nil, Herramienta = nil, UltimoAsegurar = 0, UltimoAtaque = 0, UltimaHabilidad = 0, IndiceHabilidad = 0 }
 local Mision = { Prompt = nil, Mob = nil, Estado = "", Actualizado = 0, Espera = 0 }
 local Cofre = { Objeto = nil, Espera = 0 }
 local Fruta = { Espera = 0 }
@@ -1008,6 +1005,7 @@ local function tickCombate(objetivo, etiqueta)
 	local _, raiz = getChar()
 	if not raiz then return false end
 	local pos = objetivo.Raiz.Position
+Combate.Actual = objetivo
 	local dist = (pos - raiz.Position).Magnitude
 	volarHasta(Vector3.new(pos.X, pos.Y, pos.Z), alturaPara(dist))
 	Aviso = string.format("%s · %s%s · %.0f m", etiqueta, objetivo.Nombre,
@@ -1162,19 +1160,26 @@ local function tickJefes(ahora)
 	patrullar(raiz)
 end
 
+local cacheRaid, tiempoRaid = nil, 0
+
 local function buscarNpcRaid()
-	local mejor
+	if cacheRaid and cacheRaid.Prompt and cacheRaid.Prompt.Parent then return cacheRaid end
+	if os.clock() - tiempoRaid < 8 then return cacheRaid end
+	tiempoRaid = os.clock()
 	for _, obj in ipairs(Espacio:GetDescendants()) do
 		if obj:IsA("ProximityPrompt") then
 			local n = normalizar(obj.Parent and obj.Parent.Name or obj.Name)
 			if n:find("raid", 1, true) or n:find("castle", 1, true) then
 				local parte = obj.Parent and getRaiz(obj.Parent.Parent or obj.Parent)
-				if parte then return { Prompt = obj, Posicion = parte.Position } end
+				if parte then
+					cacheRaid = { Prompt = obj, Posicion = parte.Position }
+					return cacheRaid
+				end
 			end
 		end
-		if mejor then break end
 	end
-	return mejor
+	cacheRaid = nil
+	return nil
 end
 
 local function tickRaids(ahora)
@@ -1436,6 +1441,15 @@ local function escanearTodo()
 	escanearEnemigos()
 	escanearCofres()
 end
+rastrear(ServicioEjecucion.RenderStepped:Connect(function(dt)
+	if not Nucleo.Activo or not Estado.BloqueoCamara then return end
+	local cam = Espacio.CurrentCamera
+	local objetivo = Combate.Actual
+	if not cam or not objetivo or not enemigoVivo(objetivo) then return end
+	local cabeza = objetivo.Modelo:FindFirstChild("Head")
+	local punto = (cabeza and cabeza.Position or objetivo.Raiz.Position) + Vector3.new(0, 1.5, 0)
+	cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, punto), math.clamp(dt * 8, 0, 1))
+end))
 --// ============================================================
 --// PARTE 3/3 · interfaz · arranque
 --// ============================================================
@@ -2380,7 +2394,7 @@ end
 
 local ok, err = pcall(construir)
 if not ok then
-	warn("[JEAN] interfaz: " .. tostring(err))
+	warn("[JEAN] interfaz: " .. tostring(err) .. "\n" .. debug.traceback())
 	ponerAviso("Error de interfaz")
 end
 
@@ -2409,7 +2423,7 @@ task.spawn(function()
 			elegida = elegida or { categoria, arma.Name }
 		end
 	end
-	if elegida then
+	if elegida and DesplegableArmas then
 		Estado.Arma, Estado.Herramienta = elegida[1], elegida[2]
 		DesplegableArmas.PonerTexto(elegida[2])
 	elseif DesplegableArmas then
