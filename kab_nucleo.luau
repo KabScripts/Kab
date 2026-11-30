@@ -130,7 +130,8 @@ end
 local function invocar(...)
 	local f = remotoF()
 	if not f then return nil end
-	local ok, res = pcall(function() return f:InvokeServer(...) end)
+	local args = { ... }
+	local ok, res = pcall(function() return f:InvokeServer(unpack(args)) end)
 	return ok and res or nil
 end
 
