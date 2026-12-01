@@ -48,8 +48,6 @@ local function elegirMision()
 	end
 	return mejor
 end
-	return mejor
-end
 
 local function elegirEnemigo(pos)
 	local mio = N.Util.NivelJugador() or 1
