@@ -1,4 +1,4 @@
---// KAB HUB v3.3 · Blox Fruits · archivo único
+--// KAB HUB v3.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -293,9 +293,25 @@ local function isChestName(n)
 	return false
 end
 
+local function esCarpetaCofre(p)
+	if not p then return false end
+	return p.Name == "ChestModels" or p.Name == "Chests" or p.Name == "Cofres"
+end
+
+local function modeloCofreDe(parte)
+	local node = parte
+	for _ = 1, 6 do
+		if not node or node == WS then break end
+		if esCarpetaCofre(node.Parent) then return node end
+		if node:IsA("Model") and isChestName(node.Name) then return node end
+		node = node.Parent
+	end
+	return nil
+end
+
 local function chestEntry(model, part)
 	if not part or not part:IsA("BasePart") then return nil end
-	if model:IsDescendantOf(LP) then return nil end
+	if not model or model:IsDescendantOf(LP) then return nil end
 	return {
 		model = model,
 		part = part,
@@ -310,7 +326,7 @@ local chestDeepAt = 0
 local function refreshChests()
 	local out, seen = {}, {}
 	local function add(model, part)
-		if seen[model] then return end
+		if not model or seen[model] then return end
 		local e = chestEntry(model, part)
 		if e then
 			seen[model] = true
@@ -349,15 +365,6 @@ local function refreshChests()
 	Scan.chests = out
 end
 
-local function esCofre(model)
-	if isChestName(model.Name) then return true end
-	local p = model.Parent
-	if p and (p.Name == "ChestModels" or p.Name == "Chests" or p.Name == "Cofres") then
-		return true
-	end
-	return false
-end
-
 local function nearbyChest(radius)
 	local _, hrp = getChar()
 	if not hrp then return nil end
@@ -367,21 +374,15 @@ local function nearbyChest(radius)
 	local parts = WS:GetPartBoundsInRadius(hrp.Position, radius, params)
 	local best, bestD = nil, math.huge
 	for _, p in ipairs(parts) do
-		local node = p
-		local model = nil
-		for _ = 1, 5 do
-			if not node then break end
-			if node:IsA("Model") then
-				model = node
-				break
-			end
-			node = node.Parent
-		end
-		if model and esCofre(model) and not looted[model] then
+		local modelo = modeloCofreDe(p)
+		if modelo and not looted[modelo] then
 			local d = (p.Position - hrp.Position).Magnitude
 			if d < bestD then
-				bestD = d
-				best = chestEntry(model, p)
+				local e = chestEntry(modelo, p)
+				if e then
+					bestD = d
+					best = e
+				end
 			end
 		end
 	end
@@ -738,20 +739,35 @@ local function abrirCofre(ch)
 	end
 end
 
+local function cofreObjetivo(hrp)
+	local near, dNear = nearbyChest(60)
+	if near then return near, dNear end
+	local best, bestD = nil, math.huge
+	for _, ch in ipairs(Scan.chests) do
+		if not looted[ch.model] and ch.part.Parent then
+			local d = (ch.pos - hrp.Position).Magnitude
+			if d < bestD then
+				best, bestD = ch, d
+			end
+		end
+	end
+	return best, bestD
+end
+
 local function chestTick()
 	local c, hrp = getChar()
 	if not hrp then return end
 
-	local near, dNear = nearbyChest(45)
-	if not near then
+	local objetivo, dist = cofreObjetivo(hrp)
+	if not objetivo then
 		status("Sin cofres · patrullando")
 		patrol()
 		return
 	end
 
-	local d3 = (near.pos - hrp.Position).Magnitude
+	local d3 = (objetivo.pos - hrp.Position).Magnitude
 	if d3 > CONFIG.RangoCofre then
-		goTo(near.pos + Vector3.new(0, 4, 0))
+		goTo(objetivo.pos + Vector3.new(0, 4, 0))
 		status(string.format("Cofre · %d m", math.floor(d3)))
 		return
 	end
@@ -761,23 +777,23 @@ local function chestTick()
 	end
 	local _, r2 = getChar()
 	if r2 then
-		r2.CFrame = CFrame.new(near.pos + Vector3.new(0, 4, 0))
+		r2.CFrame = CFrame.new(objetivo.pos + Vector3.new(0, 4, 0))
 	end
 	task.wait(0.2)
 
-	if Cofre.modelo ~= near.model then
-		Cofre.modelo = near.model
+	if Cofre.modelo ~= objetivo.model then
+		Cofre.modelo = objetivo.model
 		Cofre.intentos = 0
 	end
 	Cofre.intentos = Cofre.intentos + 1
 
-	abrirCofre(near)
+	abrirCofre(objetivo)
 	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
 
 	task.wait(0.45)
 
 	if Cofre.intentos >= 3 then
-		looted[near.model] = true
+		looted[objetivo.model] = true
 		Cofre.modelo = nil
 		Cofre.intentos = 0
 	end
@@ -1048,7 +1064,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v3.3"
+title.Text = "KAB HUB v3.4"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1450,9 +1466,8 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 		end
 	end)
 
-local bossPage = addTab("Jefes")
-addHeader(bossPage, "AUTO JEFES")
-local bossToggle = addToggle(bossPage, "Auto jefes",
+addHeader(farmPage, "AUTO JEFES")
+local bossToggle = addToggle(farmPage, "Auto jefes",
 	"Vuela al jefe vivo de tu nivel y le pega hasta matarlo.",
 	function(v)
 		if v then
@@ -1467,17 +1482,15 @@ local bossToggle = addToggle(bossPage, "Auto jefes",
 			status("Auto jefes apagado")
 		end
 	end)
-addHeader(bossPage, "FILTRO DE NIVEL")
-addSegment(bossPage, "Margen sobre tu nivel", {
+addSegment(farmPage, "Margen de nivel de jefe", {
 	{ Key = "0", Text = "+0" },
 	{ Key = "100", Text = "+100" },
 	{ Key = "200", Text = "+200" },
 }, function(k)
 	State.margenJefe = tonumber(k) or 0
 end)
-addHeader(bossPage, "INFO")
 local infoJefes = Instance.new("TextLabel")
-infoJefes.Size = UDim2.new(1, 0, 0, 44)
+infoJefes.Size = UDim2.new(1, 0, 0, 40)
 infoJefes.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 infoJefes.BorderSizePixel = 0
 infoJefes.Text = "Solo ataca jefes con nivel menor o igual al tuyo."
@@ -1486,7 +1499,7 @@ infoJefes.Font = Enum.Font.Gotham
 infoJefes.TextSize = 10
 infoJefes.TextWrapped = true
 infoJefes.TextXAlignment = Enum.TextXAlignment.Left
-infoJefes.Parent = bossPage
+infoJefes.Parent = farmPage
 corner(infoJefes, 6)
 
 local chestPage = addTab("Cofres")
@@ -1769,4 +1782,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v3.3 cargado")
+status("KAB HUB v3.4 cargado")
