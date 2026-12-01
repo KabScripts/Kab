@@ -103,36 +103,23 @@ local function estado()
 	return M.Estado
 end
 
-local function tickMision(ahora, raiz)
+local function tickMision(ahora, enemigo)
 	local e = estado()
 	if e == "Ready" or e == "Reward" then
-		local m = misionDe(M.Mob)
-		if not m then return false end
-		local d = (m.Posicion - raiz.Position).Magnitude
-		N.Volar(m.Posicion, N.Util.AlturaPara(d))
-		N.Aviso(string.format("Entregar misión · %.0f m", d))
-		if d < N.Config.DistanciaMision then
-			N.Util.Prompt(m.Prompt)
-			if ahora >= M.Espera then
-				M.Espera = ahora + 2
-				N.Util.Invocar("Reward")
-			end
+		if ahora >= M.Espera then
+			M.Espera = ahora + 2
+			N.Util.Invocar("Reward")
+			N.Aviso("Cobrando misión")
 		end
 		return true
 	end
-	if ahora < M.Espera then return true end
-	local m = elegirMision()
-	if not m then return false end
-	M.Prompt, M.Mob = m.Prompt, m.Mob
-	local d = (m.Posicion - raiz.Position).Magnitude
-	N.Volar(m.Posicion, N.Util.AlturaPara(d))
-	N.Aviso(string.format("Misión %s [Lv %s] · %.0f m", m.Mob, tostring(nivelMision(m) or "?"), d))
-	if d < N.Config.DistanciaMision then
-		N.Util.Prompt(m.Prompt)
-	 N.Util.Invocar("StartQuest", m.Mob, nivelMision(m) or m.Nivel or 1)
-		M.Espera = ahora + 2
-	end
-	return true
+	if not enemigo or ahora < M.Espera then return false end
+	if enemigo.Nombre == M.Mob and ahora < (M.UltimoInicio or 0) + 12 then return false end
+	M.Mob, M.UltimoInicio = enemigo.Nombre, ahora
+	M.Espera = ahora + 3
+	N.Util.Invocar("StartQuest", enemigo.Nombre, enemigo.Nivel or N.Util.NivelJugador() or 1)
+	N.Aviso("Misión: " .. enemigo.Nombre)
+	return false
 end
 
 function M.Montar(pagina, nucleo)
@@ -183,8 +170,12 @@ function M.Tick(ahora)
 	if not raiz then return end
 	if not N.VueloActivo() then N.Despegar() end
 	local enemigo = elegirEnemigo(raiz.Position)
-	if enemigo and N.Combate(enemigo, "Farmeo") then return end
-	if tickMision(ahora, raiz) then return end
+	if enemigo then
+		if tickMision(ahora, enemigo) then return end
+		N.Combate(enemigo, "Farmeo")
+		return
+	end
+	tickMision(ahora, nil)
 	N.Patrullar(raiz)
 end
 
