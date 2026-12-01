@@ -218,3 +218,9 @@ function M.Tick(ahora)
 	tickMision(ahora, nil)
 	N.Patrullar(raiz)
 end
+
+function M.Detener()
+	if M.Interruptor then M.Interruptor.Poner(false, true) end
+end
+
+return M
