@@ -558,6 +558,10 @@ local function atacar()
 	if e then pcall(function() e:FireServer("Attack") end) end
 	local h = Combate.Herramienta
 	if h and h.Parent then pcall(function() h:Activate() end) end
+	pcall(function()
+		Virtual:CaptureController()
+		Virtual:ClickButton1(Vector2.new(500, 300))
+	end)
 end
 
 local function habilidad()
