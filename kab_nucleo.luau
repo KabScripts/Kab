@@ -573,10 +573,11 @@ function N.Combate(objetivo, etiqueta)
 	if not r then return false end
 	local pos = objetivo.Raiz.Position
 	Combate.Actual = objetivo
-	local dist = (pos - r.Position).Magnitude
-	N.IrA(Vector3.new(pos.X, pos.Y + alturaPara(dist), pos.Z))
-	N.Aviso(string.format("%s · %s · %.0f m", etiqueta, objetivo.Nombre, dist))
-	if dist <= CONFIG.RangoCombate then
+	local plano = Vector3.new(pos.X - r.Position.X, 0, pos.Z - r.Position.Z)
+	local distPlano = plano.Magnitude
+	N.IrA(Vector3.new(pos.X, pos.Y + alturaPara(distPlano), pos.Z))
+	N.Aviso(string.format("%s · %s · %.0f m", etiqueta, objetivo.Nombre, distPlano))
+	if distPlano <= CONFIG.RangoCombate and math.abs(pos.Y - r.Position.Y) <= CONFIG.RangoCombate then
 		asegurarArma()
 		local ahora = os.clock()
 		if ahora - Combate.UltimoAtaque >= CONFIG.IntervaloAtaque then
