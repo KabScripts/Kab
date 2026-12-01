@@ -126,7 +126,7 @@ local function tickMision(ahora, raiz)
 	M.Prompt, M.Mob = m.Prompt, m.Mob
 	local d = (m.Posicion - raiz.Position).Magnitude
 	N.Volar(m.Posicion, N.Util.AlturaPara(d))
-	N.Aviso(string.format("Misión %s [Lv %d] · %.0f m", m.Mob, m.Nivel, d))
+	N.Aviso(string.format("Misión %s [Lv %s] · %.0f m", m.Mob, tostring(nivelMision(m) or "?"), d))
 	if d < N.Config.DistanciaMision then
 		N.Util.Prompt(m.Prompt)
 		N.Util.Invocar("StartQuest", m.Mob, m.Nivel)
