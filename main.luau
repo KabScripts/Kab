@@ -1,4 +1,4 @@
---// KAB HUB v2.3 · Blox Fruits · archivo único
+--// KAB HUB v2.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -14,8 +14,8 @@ local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local CONFIG = {
-	FlyMax = 420, FlyMin = 130, Combate = 12,
-	AtaqueCada = 0.12, Habilidad = 0.35, Margen = 25,
+	FlyMax = 260, FlyMin = 60, Combate = 12,
+	AtaqueCada = 0.1, Habilidad = 0.6, Margen = 25,
 	RangoCofre = 16, RangoSpawn = 95, Altura = 45,
 }
 
@@ -31,12 +31,13 @@ local COL = {
 	dim = Color3.fromRGB(150, 168, 195),
 }
 
-local State = { mode = nil, esp = false, skills = true, weapon = nil, travelPos = nil,
-	speed = CONFIG.FlyMax, altura = CONFIG.Altura, origin = nil }
+local State = { mode = nil, esp = false, skills = false, autoMin = true, weapon = nil,
+	travelPos = nil, speed = 170, altura = CONFIG.Altura }
 local Scan = { enemies = {}, spawns = {}, chests = {}, fruits = {}, islands = {} }
 local running = true
 local lastError = ""
 local status = function(_) end
+local setMinimized = function(_) end
 
 --// ---------- utilidades ----------
 local function getChar()
@@ -88,7 +89,8 @@ local function levelOf(model)
 end
 
 --// ---------- vuelo ----------
-local Fly = { on = false, pos = Vector3.zero, target = nil, dir = Vector3.new(0, 0, -1), saved = 16 }
+local Fly = { on = false, pos = Vector3.zero, vel = Vector3.zero, target = nil,
+	dir = Vector3.new(0, 0, -1), saved = 16 }
 
 local function startFly()
 	if Fly.on then return end
@@ -96,8 +98,8 @@ local function startFly()
 	if not c then return end
 	Fly.on = true
 	Fly.pos = hrp.Position
-	Fly.origin = hrp.Position
-	Fly.target = hrp.Position + Vector3.new(0, 12, 0)
+	Fly.vel = Vector3.zero
+	Fly.target = hrp.Position + Vector3.new(0, 10, 0)
 	Fly.saved = hum.WalkSpeed > 0 and hum.WalkSpeed or 16
 	hum.PlatformStand = true
 	hum.WalkSpeed = 0
@@ -125,6 +127,7 @@ local function stopFly()
 	if not Fly.on then return end
 	Fly.on = false
 	Fly.target = nil
+	Fly.vel = Vector3.zero
 	local c, hrp, hum = getChar()
 	if hrp then
 		landHere()
@@ -144,6 +147,7 @@ local function stopFly()
 		hum.PlatformStand = false
 		hum.AutoRotate = true
 		hum.WalkSpeed = Fly.saved
+		pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
 	end
 end
 
@@ -167,20 +171,24 @@ RunService.RenderStepped:Connect(function(dt)
 	if not t then return end
 	local delta = t - Fly.pos
 	local dist = delta.Magnitude
-	if dist > 0.5 then
-		local speed = math.clamp(dist * 2.2, CONFIG.FlyMin, State.speed)
-		local step = math.min(dist, speed * dt)
-		Fly.pos = Fly.pos + delta.Unit * step
-	end
-	local flat = Vector3.new(delta.X, 0, delta.Z)
-	if flat.Magnitude > 0.5 then
-		local want = flat.Unit
-		Fly.dir = Fly.dir:Lerp(want, math.clamp(dt * 9, 0, 1))
-		Fly.dir = Vector3.new(Fly.dir.X, 0, Fly.dir.Z)
-		if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
+	if dist < 0.6 then
+		Fly.pos = t
+		Fly.vel = Vector3.zero
+	else
+		local speed = math.clamp(dist * 1.6, CONFIG.FlyMin, State.speed)
+		local want = delta.Unit * speed
+		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 5, 0, 1))
+		Fly.pos = Fly.pos + Fly.vel * dt
 	end
 	if (hrp.Position - Fly.pos).Magnitude > 60 then
 		Fly.pos = hrp.Position
+		Fly.vel = Vector3.zero
+	end
+	local flat = Vector3.new(delta.X, 0, delta.Z)
+	if flat.Magnitude > 3 then
+		local want = flat.Unit
+		Fly.dir = Fly.dir:Lerp(want, math.clamp(dt * 3, 0, 1))
+		if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
 	end
 	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 	hrp.AssemblyLinearVelocity = Vector3.zero
@@ -445,12 +453,27 @@ local Combat = { lastAtk = 0, lastSkill = 0, idx = 0 }
 
 local function ensureWeapon()
 	local c, _, hum = getChar()
-	if not c or not hum or not State.weapon then return end
+	if not c or not hum then return end
 	local cur = c:FindFirstChildOfClass("Tool")
-	if cur and cur.Name == State.weapon then return end
+	if cur then
+		if not State.weapon then State.weapon = cur.Name end
+		if cur.Name == State.weapon then return end
+	end
 	local bp = LP:FindFirstChild("Backpack")
-	local tool = bp and bp:FindFirstChild(State.weapon)
-	if tool then pcall(function() hum:EquipTool(tool) end) end
+	if not bp then return end
+	local tool = State.weapon and bp:FindFirstChild(State.weapon)
+	if not tool then
+		for _, t in ipairs(bp:GetChildren()) do
+			if t:IsA("Tool") then
+				tool = t
+				break
+			end
+		end
+	end
+	if tool then
+		pcall(function() hum:EquipTool(tool) end)
+		State.weapon = tool.Name
+	end
 end
 
 local function attack()
@@ -458,9 +481,11 @@ local function attack()
 	if not c then return end
 	local tool = c:FindFirstChildOfClass("Tool")
 	if tool then pcall(function() tool:Activate() end) end
+	local cam = WS.CurrentCamera
+	local vp = (cam and cam.ViewportSize) or Vector2.new(800, 360)
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton1(Vector2.new(4, 4))
+		VirtualUser:ClickButton1(Vector2.new(vp.X * 0.5, vp.Y * 0.5))
 	end)
 end
 
@@ -490,35 +515,55 @@ local function nearestEnemy(pos, maxDist)
 end
 
 local function engage(e)
-	local c, hrp = getChar()
-	if not hrp then return end
+	local c, hrp, hum = getChar()
+	if not hrp or not hum then return end
 	ensureWeapon()
 	local tp = e.hrp.Position
 	local flat = Vector3.new(tp.X - hrp.Position.X, 0, tp.Z - hrp.Position.Z)
 	local d = flat.Magnitude
-	if d > CONFIG.Combate then
-		if d > 70 then
-			goToGround(tp)
-		else
-			goTo(Vector3.new(tp.X, tp.Y + 5, tp.Z))
-		end
+	local d3 = (tp - hrp.Position).Magnitude
+
+	if d3 > 90 then
+		goToGround(tp)
 		return
 	end
-	if Fly.on then Fly.target = Fly.pos end
-	if d > 0.5 then Fly.dir = flat.Unit end
+
+	if not Fly.on and d3 > 30 then
+		goTo(Vector3.new(tp.X, tp.Y + 4, tp.Z))
+		return
+	end
+
+	if Fly.on then
+		if d3 < 16 then
+			stopFly()
+		else
+			goTo(Vector3.new(tp.X, tp.Y + 4, tp.Z))
+			return
+		end
+	end
+
+	if d > 4 then
+		pcall(function() hum:MoveTo(Vector3.new(tp.X, hrp.Position.Y, tp.Z)) end)
+	else
+		pcall(function() hum:Move(Vector3.zero) end)
+		if d > 0.5 then
+			hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(tp.X, hrp.Position.Y, tp.Z))
+		end
+	end
+
 	local now = os.clock()
 	if now - Combat.lastAtk >= CONFIG.AtaqueCada then
 		Combat.lastAtk = now
 		attack()
 	end
-	if now - Combat.lastSkill >= CONFIG.Habilidad then
+	if State.skills and now - Combat.lastSkill >= CONFIG.Habilidad then
 		Combat.lastSkill = now
 		skill()
 	end
 end
 --// ---------- módulos ----------
 local spawnSkip = {}
-local Farm = { key = nil, since = 0 }
+local Farm = { spawn = nil, enemy = nil, arrived = nil }
 
 local function pickSpawn()
 	local lvl = playerLevel()
@@ -554,46 +599,68 @@ local function farmTick()
 	local _, hrp = getChar()
 	if not hrp then return end
 	ensureWeapon()
-	local spawn = pickSpawn()
+
+	if Farm.enemy and (not Farm.enemy.model.Parent or Farm.enemy.hum.Health <= 0) then
+		Farm.enemy = nil
+	end
+
+	local spawn = nil
+	if Farm.spawn then
+		for _, s in ipairs(Scan.spawns) do
+			if s.key == Farm.spawn.key then
+				spawn = s
+				break
+			end
+		end
+	end
 	if not spawn then
-		status("Sin spawns válidos · revisa Diagnóstico")
+		spawn = pickSpawn()
+		if not spawn then
+			status("Sin spawns válidos · revisa Diagnóstico")
+			return
+		end
+		Farm.spawn = spawn
+		Farm.arrived = nil
+		Farm.enemy = nil
+	end
+
+	if not Farm.enemy then
+		Farm.enemy = nearestEnemy(spawn.pos, CONFIG.RangoSpawn)
+	end
+
+	if Farm.enemy then
+		Farm.arrived = nil
+		engage(Farm.enemy)
+		status("Atacando " .. Farm.enemy.name)
 		return
 	end
+
 	local dSpawn = (spawn.pos - hrp.Position).Magnitude
-	local enemy = nearestEnemy(spawn.pos, CONFIG.RangoSpawn)
-	if not enemy then
-		if Farm.key ~= spawn.key then
-			Farm.key = spawn.key
-			Farm.since = os.clock()
-		end
-		if dSpawn < 110 and os.clock() - Farm.since > 12 then
-			spawnSkip[spawn.key] = os.clock() + 25
-			Farm.key = nil
+	if dSpawn < 110 then
+		if not Farm.arrived then Farm.arrived = os.clock() end
+		if os.clock() - Farm.arrived > 10 then
+			spawnSkip[spawn.key] = os.clock() + 30
+			Farm.spawn = nil
+			Farm.arrived = nil
 			status("Sin mobs en " .. spawn.name .. " · probando otro")
 			return
 		end
-		if dSpawn > 140 then
-			goToGround(spawn.pos)
-		else
-			goTo(spawn.pos + Vector3.new(0, 14, 0))
-		end
-		if dSpawn > 140 then
-			status(string.format("Yendo a %s [%d] · %d m", spawn.name, spawn.level, math.floor(dSpawn)))
-		else
-			status(string.format("Esperando mobs en %s · %d m", spawn.name, math.floor(dSpawn)))
-		end
-		return
+		goTo(spawn.pos + Vector3.new(0, 12, 0))
+		status(string.format("Esperando mobs en %s · %d m", spawn.name, math.floor(dSpawn)))
+	else
+		Farm.arrived = nil
+		goToGround(spawn.pos)
+		status(string.format("Yendo a %s [%d] · %d m", spawn.name, spawn.level, math.floor(dSpawn)))
 	end
-	Farm.key = spawn.key
-	Farm.since = os.clock()
-	engage(enemy)
-	status(string.format("Atacando %s", enemy.name))
 end
 
 local function openChest(ch)
 	local c, hrp = getChar()
 	if not hrp then return end
-	if Fly.on then Fly.target = Fly.pos end
+	if Fly.on then
+		Fly.target = Fly.pos
+		Fly.vel = Vector3.zero
+	end
 	looted[ch.model] = true
 	local prompt = ch.prompt or ch.model:FindFirstChildWhichIsA("ProximityPrompt", true)
 	if prompt then
@@ -665,7 +732,10 @@ local function travelTick()
 		goToGround(State.travelPos)
 		status(string.format("Viaje · %d m", math.floor(d)))
 	else
-		if Fly.on then Fly.target = Fly.pos end
+		if Fly.on then
+			Fly.target = Fly.pos
+			Fly.vel = Vector3.zero
+		end
 		status("Llegada")
 	end
 end
@@ -773,8 +843,12 @@ local function stroke(o, color, thick, trans)
 	return s
 end
 
+local camVp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(800, 360)
+local mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
+local mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
+
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(560, 372)
+main.Size = UDim2.fromOffset(mainW, mainH)
 main.Position = UDim2.fromScale(0.5, 0.5)
 main.AnchorPoint = Vector2.new(0.5, 0.5)
 main.BackgroundColor3 = COL.bg
@@ -794,7 +868,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v2.3"
+title.Text = "KAB HUB v2.4"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1187,6 +1261,7 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 		if v then
 			State.mode = "farm"
 			startFly()
+			if State.autoMin then setMinimized(true) end
 			status("Farmeo activado")
 		else
 			if State.mode == "farm" then State.mode = nil end
@@ -1203,6 +1278,7 @@ local chestToggle = addToggle(chestPage, "Auto cofres",
 			State.mode = "chests"
 			startFly()
 			refreshChests()
+			if State.autoMin then setMinimized(true) end
 			status("Cofres activado")
 		else
 			if State.mode == "chests" then State.mode = nil end
@@ -1242,6 +1318,7 @@ local travelToggle = addToggle(travelPage, "Ir a la isla",
 			end
 			State.mode = "travel"
 			startFly()
+			if State.autoMin then setMinimized(true) end
 			status("Viaje activado")
 		else
 			if State.mode == "travel" then State.mode = nil end
@@ -1256,7 +1333,7 @@ addSegment(setPage, "Velocidad", {
 	{ Key = "mid", Text = "Normal" },
 	{ Key = "high", Text = "Rápida" },
 }, function(k)
-	State.speed = ({ low = 160, mid = 280, high = 420 })[k]
+	State.speed = ({ low = 90, mid = 170, high = 260 })[k]
 end)
 addSegment(setPage, "Altura", {
 	{ Key = "low", Text = "Baja" },
@@ -1265,9 +1342,13 @@ addSegment(setPage, "Altura", {
 }, function(k)
 	State.altura = ({ low = 18, mid = 45, high = 90 })[k]
 end)
-addHeader(setPage, "HABILIDADES")
-addToggle(setPage, "Usar habilidades",
-	"Dispara Z/X/C/V mientras farmea (aliento, fruta, etc).",
+addHeader(setPage, "COMBATE")
+local autoMinToggle = addToggle(setPage, "Minimizar al farmear",
+	"Encoge el panel para que los toques de ataque no choquen con la interfaz.",
+	function(v) State.autoMin = v end)
+autoMinToggle.Set(true, true)
+addToggle(setPage, "Usar habilidades Z/X/C/V",
+	"Apagado por defecto: el farm solo golpea con clics, como un jugador.",
 	function(v) State.skills = v end)
 addHeader(setPage, "DIAGNÓSTICO")
 local diagLabel = Instance.new("TextLabel")
@@ -1440,14 +1521,15 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 local minimized = false
-minBtn.MouseButton1Click:Connect(function()
-	minimized = not minimized
+setMinimized = function(v)
+	minimized = v and true or false
 	tabsBar.Visible = not minimized
 	content.Visible = not minimized
 	statusLabel.Visible = not minimized
-	main.Size = minimized and UDim2.fromOffset(560, 42) or UDim2.fromOffset(560, 372)
+	main.Size = minimized and UDim2.fromOffset(mainW, 42) or UDim2.fromOffset(mainW, mainH)
 	minBtn.Text = minimized and "+" or "-"
-end)
+end
+minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 
 getgenv().KAB_Unload = function()
 	running = false
@@ -1457,4 +1539,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v2.3 cargado")
+status("KAB HUB v2.4 cargado")
