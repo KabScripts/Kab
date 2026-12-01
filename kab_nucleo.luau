@@ -346,17 +346,14 @@ local function escanearMisiones()
 	local carpetaNpc = Espacio:FindFirstChild("NPCs") or Espacio:FindFirstChild("Islands")
 	if carpetaNpc then
 		for _, d in ipairs(carpetaNpc:GetDescendants()) do
-			if d:IsA("ProximityPrompt") then
-				local npc = d.Parent
-				local nivel = npc and nivelDe(npc)
-				if npc and (d.Name == "Quest" or nivel) then
-					local parte = raizDe(npc)
-					if parte then
-						table.insert(lista, {
-							Prompt = d, Npc = npc, Posicion = parte.Position,
-							Nivel = nivel or nivelDe(npc.Parent) or 1, Mob = npc.Name,
-						})
-					end
+			if d:IsA("ProximityPrompt") and d.Name == "Quest" then
+				local modelo = d:FindFirstAncestorOfClass("Model")
+				local parte = modelo and raizDe(modelo)
+				if modelo and parte then
+					table.insert(lista, {
+						Prompt = d, Npc = modelo, Posicion = parte.Position,
+						Nivel = nivelDe(modelo) or nivelDe(modelo.Parent) or 0, Mob = modelo.Name,
+					})
 				end
 			end
 		end
