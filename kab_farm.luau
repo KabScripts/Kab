@@ -96,11 +96,7 @@ local function misionDe(nombre)
 end
 
 local function estado()
-	if os.clock() - M.Actualizado < 1.2 then return M.Estado end
-	M.Actualizado = os.clock()
-	local res = N.Util.Invocar("CheckQuest")
-	M.Estado = (type(res) == "string" and res) or ""
-	return M.Estado
+	return M.Estado or ""
 end
 
 local function tickMision(ahora, enemigo)
@@ -124,6 +120,29 @@ end
 
 function M.Montar(pagina, nucleo)
 	N = nucleo
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "KAB_Dep"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 80
+	pcall(function() gui.Parent = game:GetService("CoreGui") end)
+	if not gui.Parent then
+		gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+	end
+	M.Panel = Instance.new("TextLabel")
+	M.Panel.Size = UDim2.fromOffset(320, 44)
+	M.Panel.Position = UDim2.fromOffset(8, 8)
+	M.Panel.BackgroundColor3 = Color3.new(0, 0, 0)
+	M.Panel.BackgroundTransparency = 0.35
+	M.Panel.TextColor3 = Color3.fromRGB(0, 230, 255)
+	M.Panel.Font = Enum.Font.Code
+	M.Panel.TextSize = 11
+	M.Panel.TextXAlignment = Enum.TextXAlignment.Left
+	M.Panel.TextYAlignment = Enum.TextYAlignment.Top
+	M.Panel.TextWrapped = true
+	M.Panel.ZIndex = 70
+	M.Panel.Text = "esperando..."
+	M.Panel.Parent = gui
 
 	pagina.Encabezado(pagina, "ARMA")
 	local armas = pagina.Desplegable(pagina, "Elegir arma", 160)
