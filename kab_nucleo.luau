@@ -27,7 +27,7 @@ end
 local CONFIG = {
 	VelMax = 180, Respuesta = 7, Suavizado = 9,
 	AlturaCabeza = 4, AlturaCrucero = 55, AlturaLejos = 140,
-	DistanciaAscenso = 280, DistanciaSalto = 600, AjusteFino = 1.5,
+	DistanciaAscenso = 280, DistanciaSalto = 110, AjusteFino = 1.5,
 	TiempoAtasco = 2.2, LongitudRayo = 2000,
 	RangoCombate = 13, Tolerancia = 60, MargenMision = 15,
 	IntervaloAtaque = 0.08, IntervaloHabilidad = 0.9, IntervaloArma = 0.7,
@@ -438,7 +438,7 @@ end
 function N.IrA(pos)
 	local _, r = char()
 	if r and (pos - r.Position).Magnitude > CONFIG.DistanciaSalto then
-		Vuelo.pos = pos + Vector3.new(0, 80, 0)
+		Vuelo.pos = pos + Vector3.new(0, 20, 0)
 		r.CFrame = CFrame.new(Vuelo.pos, Vuelo.pos + Vuelo.dir)
 		Vuelo.vel = Vector3.zero
 	end
@@ -582,6 +582,8 @@ function N.Combate(objetivo, etiqueta)
 	N.IrA(Vector3.new(pos.X, pos.Y + alturaPara(distPlano), pos.Z))
 	N.Aviso(string.format("%s · %s · %.0f m", etiqueta, objetivo.Nombre, distPlano))
 	if distPlano <= CONFIG.RangoCombate and math.abs(pos.Y - r.Position.Y) <= CONFIG.RangoCombate then
+local rumbo = Vector3.new(pos.X - r.Position.X, 0, pos.Z - r.Position.Z)
+		if rumbo.Magnitude > 0.1 then Vuelo.dir = rumbo.Unit end
 		asegurarArma()
 		local ahora = os.clock()
 		if ahora - Combate.UltimoAtaque >= CONFIG.IntervaloAtaque then
