@@ -1,4 +1,4 @@
---// KAB HUB v3.5 · Blox Fruits · archivo único
+--// KAB HUB v3.6 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -107,9 +107,7 @@ local function startFly()
 	hum.WalkSpeed = 0
 	hum.AutoRotate = false
 	for _, p in ipairs(c:GetDescendants()) do
-		if p:IsA("BasePart") then
-			p.CanCollide = false
-		end
+		if p:IsA("BasePart") then p.CanCollide = false end
 	end
 	hrp.Anchored = false
 	hrp.CanCollide = false
@@ -181,7 +179,7 @@ RunService.RenderStepped:Connect(function(dt)
 	else
 		local speed = math.clamp(dist * 1.6, CONFIG.FlyMin, State.speed)
 		local want = delta.Unit * speed
-		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 5, 0, 1))
+		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 4, 0, 1))
 		Fly.pos = Fly.pos + Fly.vel * dt
 	end
 	if (hrp.Position - Fly.pos).Magnitude > 60 then
@@ -189,10 +187,12 @@ RunService.RenderStepped:Connect(function(dt)
 		Fly.vel = Vector3.zero
 	end
 	local flat = Vector3.new(delta.X, 0, delta.Z)
-	if flat.Magnitude > 3 then
+	if flat.Magnitude > 6 then
 		local want = flat.Unit
-		Fly.dir = Fly.dir:Lerp(want, math.clamp(dt * 3, 0, 1))
-		if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
+		if Fly.dir:Dot(want) < 0.985 then
+			Fly.dir = Fly.dir:Lerp(want, math.clamp(dt * 1.2, 0, 1))
+			if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
+		end
 	end
 	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 	hrp.AssemblyLinearVelocity = Vector3.zero
@@ -285,7 +285,12 @@ local function refreshSpawns()
 	Scan.spawns = out
 end
 local looted = setmetatable({}, { __mode = "k" })
+local lootedPos = {}
 local CHEST_WORDS = { "chest", "cofre", "crate", "treasure" }
+
+local function clavePos(pos)
+	return string.format("%d,%d,%d", math.floor(pos.X / 4), math.floor(pos.Y / 4), math.floor(pos.Z / 4))
+end
 
 local function isChestName(n)
 	n = string.lower(tostring(n))
@@ -367,6 +372,12 @@ local function refreshChests()
 	Scan.chests = out
 end
 
+local function cofreYaAbierto(model, pos)
+	if model and looted[model] then return true end
+	if pos and lootedPos[clavePos(pos)] then return true end
+	return false
+end
+
 local function nearbyChest(radius)
 	local _, hrp = getChar()
 	if not hrp then return nil end
@@ -377,7 +388,7 @@ local function nearbyChest(radius)
 	local best, bestD = nil, math.huge
 	for _, p in ipairs(parts) do
 		local modelo = modeloCofreDe(p)
-		if modelo and not looted[modelo] then
+		if modelo and not cofreYaAbierto(modelo, p.Position) then
 			local d = (p.Position - hrp.Position).Magnitude
 			if d < bestD then
 				local e = chestEntry(modelo, p)
@@ -627,16 +638,41 @@ local function pickSpawn()
 	return best
 end
 
+local function siguienteIsla(hrp)
+	if #Scan.islands == 0 then return nil end
+	local actual, dActual = nil, math.huge
+	for _, isl in ipairs(Scan.islands) do
+		local d = (isl.pos - hrp.Position).Magnitude
+		if d < dActual then
+			actual, dActual = isl, d
+		end
+	end
+	local mejor, mejorD = nil, math.huge
+	for _, isl in ipairs(Scan.islands) do
+		if isl ~= actual then
+			local d = (isl.pos - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor, mejorD = isl, d
+			end
+		end
+	end
+	return mejor or actual
+end
+
 local function patrol()
 	local _, hrp = getChar()
 	if not hrp then return end
-	local base = hrp.Position
-	if #Scan.islands > 0 then
-		base = Scan.islands[math.random(#Scan.islands)].pos
+	local destino = siguienteIsla(hrp)
+	if not destino then
+		local a = math.random() * math.pi * 2
+		local p = hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(200, 400)
+		goToGround(p)
+		return
 	end
 	local a = math.random() * math.pi * 2
-	local p = base + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(80, 220)
+	local p = destino.pos + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(40, 120)
 	goToGround(p)
+	status("Yendo a otra isla · " .. destino.name)
 end
 
 local function farmTick()
@@ -706,8 +742,14 @@ local Cofre = { objetivo = nil, intentos = 0, lock = 0 }
 local function cofreValido(ch)
 	if not ch or not ch.model or not ch.model.Parent then return false end
 	if not ch.part or not ch.part.Parent then return false end
-	if looted[ch.model] then return false end
+	if cofreYaAbierto(ch.model, ch.pos) then return false end
 	return true
+end
+
+local function marcarAbierto(ch)
+	if not ch then return end
+	if ch.model then looted[ch.model] = true end
+	if ch.pos then lootedPos[clavePos(ch.pos)] = true end
 end
 
 local function abrirCofre(ch)
@@ -746,10 +788,12 @@ local function abrirCofre(ch)
 			pcall(function() firetouchinterest(hrp, p, 1) end)
 		end
 	end
+
+	return prompt
 end
 
 local function buscarCofre(hrp)
-	local near = nearbyChest(80)
+	local near = nearbyChest(90)
 	if cofreValido(near) then return near end
 	local best, bestD = nil, math.huge
 	for _, ch in ipairs(Scan.chests) do
@@ -768,9 +812,7 @@ local function chestTick()
 	if not hrp then return end
 
 	if Cofre.objetivo and (not cofreValido(Cofre.objetivo) or os.clock() - Cofre.lock > 45) then
-		if Cofre.objetivo and Cofre.objetivo.model then
-			looted[Cofre.objetivo.model] = true
-		end
+		marcarAbierto(Cofre.objetivo)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
 	end
@@ -778,7 +820,7 @@ local function chestTick()
 	if not Cofre.objetivo then
 		local nuevo = buscarCofre(hrp)
 		if not nuevo then
-			status("Sin cofres · patrullando")
+			status("Sin cofres aquí · buscando otra isla")
 			patrol()
 			return
 		end
@@ -812,13 +854,18 @@ local function chestTick()
 	task.wait(0.2)
 
 	Cofre.intentos = Cofre.intentos + 1
-	abrirCofre(ch)
+	local prompt = abrirCofre(ch)
 	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
 
-	task.wait(0.45)
+	task.wait(0.4)
 
-	if Cofre.intentos >= 3 then
-		looted[ch.model] = true
+	local abierto = false
+	if prompt and prompt.Enabled == false then abierto = true end
+	if not ch.model.Parent then abierto = true end
+	if Cofre.intentos >= 3 then abierto = true end
+
+	if abierto then
+		marcarAbierto(ch)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
 	end
@@ -1089,7 +1136,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v3.5"
+title.Text = "KAB HUB v3.6"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1530,7 +1577,7 @@ corner(infoJefes, 6)
 local chestPage = addTab("Cofres")
 addHeader(chestPage, "COFRES")
 local chestToggle = addToggle(chestPage, "Auto cofres",
-	"Va a todos los cofres del mapa, sin límite de distancia.",
+	"Recorre el mar abriendo cofres. Bloquea por posición los ya abiertos.",
 	function(v)
 		if v then
 			State.mode = "chests"
@@ -1807,4 +1854,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v3.5 cargado")
+status("KAB HUB v3.6 cargado")
