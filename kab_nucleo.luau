@@ -29,7 +29,7 @@ local CONFIG = {
 	AlturaCabeza = 4, AlturaCrucero = 55, AlturaLejos = 140,
 	DistanciaAscenso = 280, DistanciaSalto = 600, AjusteFino = 1.5,
 	TiempoAtasco = 2.2, LongitudRayo = 2000,
-	RangoCombate = 13, Tolerancia = 15, MargenMision = 8,
+	RangoCombate = 13, Tolerancia = 60, MargenMision = 15,
 	IntervaloAtaque = 0.08, IntervaloHabilidad = 0.9, IntervaloArma = 0.7,
 	LimiteEscaneo = 80000, AlcanceCofre = 14, AlcanceFruta = 12, DistanciaMision = 16,
 }
@@ -85,7 +85,7 @@ local cacheNivel, tiempoNivel = nil, 0
 local function nivelJugador()
 	if os.clock() - tiempoNivel < 3 then return cacheNivel end
 	tiempoNivel = os.clock()
-	for _, fuente in ipairs({ Jugador:FindFirstChild("Data"), Jugador:FindFirstChild("leaderstats") }) do
+	for _, fuente in ipairs({ Jugador:FindFirstChild("Data"), Jugador:FindFirstChild("leaderstats"), Jugador }) do
 		if fuente then
 			for _, k in ipairs({ "Level", "Nivel", "Lv" }) do
 				local v = fuente:FindFirstChild(k)
@@ -95,6 +95,11 @@ local function nivelJugador()
 				end
 			end
 		end
+	end
+	local a = Jugador:GetAttribute("Level")
+	if typeof(a) == "number" then
+		cacheNivel = a
+		return a
 	end
 	cacheNivel = nil
 	return nil
@@ -238,18 +243,18 @@ local function carpetaEnemigos()
 	if os.clock() - tiempoCarpeta < 4 then return nil end
 	tiempoCarpeta = os.clock()
 	local fija = Espacio:FindFirstChild("Enemies") or Espacio:FindFirstChild("enemies")
-	if fija and humanosEn(fija, 1) > 0 then
+	if fija then
 		carpeta = fija
 		return fija
 	end
 	local mejor, cuenta = nil, 0
 	for _, o in ipairs(Espacio:GetChildren()) do
-		if o:IsA("Folder") or o:IsA("Model") then
+		if o:IsA("Folder") and o.Name ~= "Personajes" and o.Name ~= "Characters" then
 			local n = humanosEn(o, 4)
 			if n > cuenta then mejor, cuenta = o, n end
 		end
 	end
-	carpeta = (mejor and cuenta >= 2) and mejor or nil
+	carpeta = (mejor and cuenta >= 1) and mejor or nil
 	return carpeta
 end
 N.Util.CarpetaEnemigos = carpetaEnemigos
@@ -271,17 +276,6 @@ local function escanearEnemigos()
 				if r then table.insert(lista, r) end
 			end
 		end
-	else
-		local vistos = 0
-		for _, m in ipairs(Espacio:GetDescendants()) do
-			vistos += 1
-			if vistos % 400 == 0 then task.wait() end
-			if not Activo or vistos > CONFIG.LimiteEscaneo then break end
-			if m:IsA("Model") and not Jugadores:GetPlayerFromCharacter(m) then
-				local r = registro(m)
-				if r then table.insert(lista, r) end
-			end
-		end
 	end
 	Escaneo.enemigos = lista
 end
@@ -289,6 +283,20 @@ N.Util.EscanearEnemigos = escanearEnemigos
 
 local function escanearObjetos()
 	local cofres, frutas, vistos, n = {}, {}, {}, 0
+	local carpetaCofres = Espacio:FindFirstChild("CofreModels")
+	if carpetaCofres then
+		for _, o in ipairs(carpetaCofres:GetChildren()) do
+			local p = raizDe(o)
+			if p then
+				vistos[o] = true
+				table.insert(cofres, {
+					Objeto = o, Parte = p, Posicion = p.Position,
+					Prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
+					Detector = o:FindFirstChildWhichIsA("ClickDetector", true),
+				})
+			end
+		end
+	end
 	for _, o in ipairs(Espacio:GetDescendants()) do
 		n += 1
 		if n % 500 == 0 then task.wait() end
@@ -335,17 +343,20 @@ N.Util.EscanearObjetos = escanearObjetos
 
 local function escanearMisiones()
 	local lista = {}
-	local islas = Espacio:FindFirstChild("Islands")
-	if islas then
-		for _, d in ipairs(islas:GetDescendants()) do
-			if d:IsA("ProximityPrompt") and d.Name == "Quest" then
+	local carpetaNpc = Espacio:FindFirstChild("NPCs") or Espacio:FindFirstChild("Islands")
+	if carpetaNpc then
+		for _, d in ipairs(carpetaNpc:GetDescendants()) do
+			if d:IsA("ProximityPrompt") then
 				local npc = d.Parent
-				local parte = npc and raizDe(npc)
-				if npc and parte then
-					table.insert(lista, {
-						Prompt = d, Npc = npc, Posicion = parte.Position,
-						Nivel = nivelDe(npc) or nivelDe(npc.Parent) or 1, Mob = npc.Name,
-					})
+				local nivel = npc and nivelDe(npc)
+				if npc and (d.Name == "Quest" or nivel) then
+					local parte = raizDe(npc)
+					if parte then
+						table.insert(lista, {
+							Prompt = d, Npc = npc, Posicion = parte.Position,
+							Nivel = nivel or nivelDe(npc.Parent) or 1, Mob = npc.Name,
+						})
+					end
 				end
 			end
 		end
@@ -356,7 +367,7 @@ N.Util.EscanearMisiones = escanearMisiones
 
 local function escanearIslas()
 	local lista = {}
-	local c = Espacio:FindFirstChild("Islands")
+	local c = Espacio:FindFirstChild("Map")
 	if c then
 		for _, o in ipairs(c:GetChildren()) do
 			local p = raizDe(o)
@@ -602,7 +613,15 @@ function N.Liberar(nombre)
 end
 
 function N.Montar(nombre, pagina, mod)
-	local ok, err = pcall(mod.Montar, pagina, N)
+	local env = {
+		Marco = pagina,
+		Encabezado = function(_, texto) return V.Encabezado(pagina, texto) end,
+		Interruptor = function(_, titulo, desc, cb) return V.Interruptor(pagina, titulo, desc, cb) end,
+		Desplegable = function(_, marcador, alto) return V.Desplegable(pagina, marcador, alto) end,
+		Segmentado = function(_, titulo, ops, cb) return V.Segmentado(pagina, titulo, ops, cb) end,
+		Etiqueta = function(_, texto, alto) return V.Etiqueta(pagina, texto, alto) end,
+	}
+	local ok, err = pcall(mod.Montar, env, N)
 	if not ok then
 		warn("[KAB] módulo " .. nombre .. ": " .. tostring(err))
 		V.Encabezado(pagina, "ERROR")
@@ -671,13 +690,14 @@ local function informe()
 	local l = {}
 	l[#l + 1] = string.format("workspace: %d hijos · %d descendientes",
 		#Espacio:GetChildren(), #Espacio:GetDescendants())
-	for _, nombre in ipairs({ "Enemies", "Islands", "Map", "Chest", "Chests" }) do
+	for _, nombre in ipairs({ "Enemies", "CofreModels", "NPCs", "Map", "Personajes" }) do
 		local o = Espacio:FindFirstChild(nombre)
 		l[#l + 1] = o and string.format("%s: existe (%d hijos)", nombre, #o:GetChildren())
 			or (nombre .. ": no existe")
 	end
 	local c = carpetaEnemigos()
 	l[#l + 1] = "carpeta detectada: " .. (c and c.Name or "NINGUNA")
+	l[#l + 1] = "NPCs con prompt: " .. tostring(#Escaneo.misiones)
 	for _, x in ipairs(l) do print("[KAB] " .. x) end
 	return table.concat(l, "\n")
 end
