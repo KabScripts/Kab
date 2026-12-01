@@ -129,7 +129,7 @@ local function tickMision(ahora, raiz)
 	N.Aviso(string.format("Misión %s [Lv %s] · %.0f m", m.Mob, tostring(nivelMision(m) or "?"), d))
 	if d < N.Config.DistanciaMision then
 		N.Util.Prompt(m.Prompt)
-		N.Util.Invocar("StartQuest", m.Mob, m.Nivel)
+	 N.Util.Invocar("StartQuest", m.Mob, nivelMision(m) or m.Nivel or 1)
 		M.Espera = ahora + 2
 	end
 	return true
