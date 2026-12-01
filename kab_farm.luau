@@ -168,8 +168,29 @@ end
 function M.Tick(ahora)
 	local _, raiz = N.Util.Char()
 	if not raiz then return end
+	if not M.Refrescando then
+		M.Refrescando = true
+		task.spawn(function()
+			while true do
+				local ok, res = pcall(function() return N.Util.Invocar("CheckQuest") end)
+				M.Estado = (ok and type(res) == "string") and res or ""
+				task.wait(1)
+			end
+		end)
+	end
 	if not N.VueloActivo() then N.Despegar() end
 	local enemigo = elegirEnemigo(raiz.Position)
+	M.Objetivo = enemigo
+	if M.Panel and M.Panel.Parent then
+		local txt = "enem=" .. #N.Escaneo.enemigos .. " arma=" .. tostring(N.Estado.Arma)
+		txt = txt .. " q=" .. tostring(M.Estado)
+		if enemigo then
+			local p = enemigo.Raiz.Position
+			local dx = Vector3.new(p.X - raiz.Position.X, 0, p.Z - raiz.Position.Z).Magnitude
+			txt = txt .. string.format(" | %s d=%.0f dy=%.0f", enemigo.Nombre, dx, math.abs(p.Y - raiz.Position.Y))
+		end
+		M.Panel.Text = txt
+	end
 	if enemigo then
 		if tickMision(ahora, enemigo) then return end
 		N.Combate(enemigo, "Farmeo")
@@ -178,9 +199,3 @@ function M.Tick(ahora)
 	tickMision(ahora, nil)
 	N.Patrullar(raiz)
 end
-
-function M.Detener()
-	if M.Interruptor then M.Interruptor.Poner(false, true) end
-end
-
-return M
