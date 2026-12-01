@@ -284,7 +284,8 @@ N.Util.EscanearEnemigos = escanearEnemigos
 
 local function escanearObjetos()
 	local cofres, frutas, vistos, n = {}, {}, {}, 0
-	local carpetaCofres = Espacio:FindFirstChild("CofreModels")
+	local carpetaCofres = Espacio:FindFirstChild("ChestModels")
+		or Espacio:FindFirstChild("CofreModels") or Espacio:FindFirstChild("Cofres")
 	if carpetaCofres then
 		for _, o in ipairs(carpetaCofres:GetChildren()) do
 			local p = raizDe(o)
@@ -695,7 +696,7 @@ local function informe()
 	local l = {}
 	l[#l + 1] = string.format("workspace: %d hijos · %d descendientes",
 		#Espacio:GetChildren(), #Espacio:GetDescendants())
-	for _, nombre in ipairs({ "Enemies", "Enemigos", "CofreModels", "NPCs", "Map", "Personajes" }) do
+	for _, nombre in ipairs({ "Enemies", "Enemigos", "ChestModels", "CofreModels", "NPCs", "Map", "Personajes" }) do
 		local o = Espacio:FindFirstChild(nombre)
 		l[#l + 1] = o and string.format("%s: existe (%d hijos)", nombre, #o:GetChildren())
 			or (nombre .. ": no existe")
