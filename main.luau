@@ -1,4 +1,4 @@
---// KAB HUB v2.2 · Blox Fruits · archivo único
+--// KAB HUB v2.3 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -105,34 +105,19 @@ local function startFly()
 	for _, p in ipairs(c:GetDescendants()) do
 		if p:IsA("BasePart") then p.CanCollide = false end
 	end
-	hrp.Anchored = true
+	hrp.Anchored = false
 	hrp.CanCollide = false
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
 end
 
 local function landHere()
 	local c, hrp = getChar()
 	if not hrp then return end
 	local pos = hrp.Position
-	local g, inst = groundAt(pos)
-	if g and inst ~= WS.Terrain and (pos.Y - g.Y) <= 100 and (pos.Y - g.Y) >= -10 then
+	local g = groundAt(pos)
+	if g and (pos.Y - g.Y) <= 120 and (pos.Y - g.Y) >= -5 then
 		hrp.CFrame = CFrame.new(g + Vector3.new(0, 4, 0))
-		return
-	end
-	local best, bestD = nil, math.huge
-	for _, isl in ipairs(Scan.islands) do
-		local flat = Vector3.new(isl.pos.X - pos.X, 0, isl.pos.Z - pos.Z)
-		local d = flat.Magnitude
-		if d < bestD then
-			best, bestD = isl, d
-		end
-	end
-	if best then
-		local g2 = groundAt(best.pos)
-		hrp.CFrame = CFrame.new((g2 or best.pos) + Vector3.new(0, 6, 0))
-		return
-	end
-	if Fly.origin then
-		hrp.CFrame = CFrame.new(Fly.origin + Vector3.new(0, 4, 0))
 	end
 end
 
@@ -194,7 +179,12 @@ RunService.RenderStepped:Connect(function(dt)
 		Fly.dir = Vector3.new(Fly.dir.X, 0, Fly.dir.Z)
 		if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
 	end
+	if (hrp.Position - Fly.pos).Magnitude > 60 then
+		Fly.pos = hrp.Position
+	end
 	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	hrp.AssemblyAngularVelocity = Vector3.zero
 end)
 
 --// ---------- escaneo ----------
@@ -576,7 +566,7 @@ local function farmTick()
 			Farm.key = spawn.key
 			Farm.since = os.clock()
 		end
-		if dSpawn < 110 and os.clock() - Farm.since > 8 then
+		if dSpawn < 110 and os.clock() - Farm.since > 12 then
 			spawnSkip[spawn.key] = os.clock() + 25
 			Farm.key = nil
 			status("Sin mobs en " .. spawn.name .. " · probando otro")
@@ -587,7 +577,11 @@ local function farmTick()
 		else
 			goTo(spawn.pos + Vector3.new(0, 14, 0))
 		end
-		status(string.format("Yendo a %s [%d] · %d m", spawn.name, spawn.level, math.floor(dSpawn)))
+		if dSpawn > 140 then
+			status(string.format("Yendo a %s [%d] · %d m", spawn.name, spawn.level, math.floor(dSpawn)))
+		else
+			status(string.format("Esperando mobs en %s · %d m", spawn.name, math.floor(dSpawn)))
+		end
 		return
 	end
 	Farm.key = spawn.key
@@ -800,7 +794,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v2.2"
+title.Text = "KAB HUB v2.3"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1463,4 +1457,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v2.2 cargado")
+status("KAB HUB v2.3 cargado")
