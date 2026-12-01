@@ -35,7 +35,7 @@ local CONFIG = {
 }
 
 local Estado = { Modo = nil, Arma = nil, Herramienta = nil, EspFrutas = false, BloqueoCamara = false }
-local Escaneo = { enemigos = {}, cofres = {}, frutas = {}, misiones = {}, islas = {} }
+local Escaneo = { enemigos = {}, cofres = {}, frutas = {}, misiones = {}, islas = {} } spawns = {}
 local Vuelo = { activo = false, bloqueado = false, destino = nil, ultimo = nil, fijo = nil,
 	pos = Vector3.zero, vel = Vector3.zero, dir = Vector3.new(0, 0, -1), guardada = nil }
 local Combate = { Herramienta = nil, UltimoAtaque = 0, UltimaHabilidad = 0, UltimaArma = 0, Indice = 0, Actual = nil }
@@ -384,6 +384,52 @@ local function escanearIslas()
 end
 N.Util.EscanearIslas = escanearIslas
 
+local function escanearSpawns()
+	local lista = {}
+	local wo = Espacio:FindFirstChild("_WorldOrigin")
+	local c = wo and wo:FindFirstChild("EnemySpawns")
+	if c then
+		for _, o in ipairs(c:GetChildren()) do
+			local parte = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart")
+			local nivel = tonumber(o.Name:match("%[Lv%.%s*(%d+)%]"))
+			local nombre = o.Name:match("^(.-)%s*%[Lv%.")
+			if parte and nivel and nombre and #nombre > 1 then
+				table.insert(lista, {
+					Nombre = nombre, Nivel = nivel, Pos = parte.Position,
+					Jefe = o.Name:lower():find("boss", 1, true) ~= nil,
+				})
+			end
+		end
+	end
+	Escaneo.spawns = lista
+end
+N.Util.EscanearSpawns = escanearSpawns
+
+local cacheSpawn, tiempoSpawn = nil, 0
+function N.Util.MejorSpawn()
+	if os.clock() - tiempoSpawn < 3 then return cacheSpawn end
+	tiempoSpawn = os.clock()
+	local mio = nivelJugador() or 1
+	local _, r = char()
+	local mejor, mejorN, mejorD = nil, -1, math.huge
+	for _, s in ipairs(Escaneo.spawns) do
+		if s.Nivel <= mio + CONFIG.MargenMision then
+			local d = r and (s.Pos - r.Position).Magnitude or 0
+			if s.Nivel > mejorN or (s.Nivel == mejorN and d < mejorD) then
+				mejor, mejorN, mejorD = s, s.Nivel, d
+			end
+		end
+	end
+	if not mejor then
+		local menor = math.huge
+		for _, s in ipairs(Escaneo.spawns) do
+			if s.Nivel < menor then mejor, menor = s, s.Nivel end
+		end
+	end
+	cacheSpawn = mejor
+	return mejor
+end
+
 --// ---------- vuelo ----------
 function N.Despegar()
 	if Vuelo.activo then return end
@@ -663,6 +709,7 @@ local function cuerpo()
 		siguiente.mapa = ahora + 8
 		pcall(escanearMisiones)
 		pcall(escanearIslas)
+        pcall(escanearSpawns)
 	end
 
 	if mod and mod.Tick then
