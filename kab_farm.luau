@@ -173,6 +173,8 @@ function M.Montar(pagina, nucleo)
 			end
 			if v then
 				N.Reclamar("farm")
+                N.Haki()
+				N.Resaltar(true)
 				N.Despegar()
 				N.Util.AsegurarArma(true)
 				N.Util.EscanearEnemigos()
@@ -180,10 +182,10 @@ function M.Montar(pagina, nucleo)
 				N.Aviso("Farmeo activado")
 			else
 				N.Liberar("farm")
+                N.Resaltar(false)
 			end
 		end)
 end
-
 function M.Tick(ahora)
 	local _, raiz = N.Util.Char()
 	if not raiz then return end
@@ -198,25 +200,39 @@ function M.Tick(ahora)
 		end)
 	end
 	if not N.VueloActivo() then N.Despegar() end
-	local enemigo = elegirEnemigo(raiz.Position)
+	local spawn = N.Util.MejorSpawn()
+	if not spawn then
+		N.Patrullar(raiz)
+		return
+	end
+	local punto = spawn.Pos
+	M.Mob = spawn.Nombre
+	local dSpawn = Vector3.new(punto.X - raiz.Position.X, 0, punto.Z - raiz.Position.Z).Magnitude
+	local enemigo = nil
+	if dSpawn <= 70 then enemigo = elegirEnemigo(raiz.Position) end
 	M.Objetivo = enemigo
 	if M.Panel and M.Panel.Parent then
-		local txt = "enem=" .. #N.Escaneo.enemigos .. " arma=" .. tostring(N.Estado.Arma)
-		txt = txt .. " q=" .. tostring(M.Estado)
+		local txt = "enem=" .. #N.Escaneo.enemigos .. " q=" .. tostring(M.Estado)
+		txt = txt .. string.format(" | %s Lv%d d=%.0f", spawn.Nombre, spawn.Nivel, dSpawn)
 		if enemigo then
 			local p = enemigo.Raiz.Position
 			local dx = Vector3.new(p.X - raiz.Position.X, 0, p.Z - raiz.Position.Z).Magnitude
-			txt = txt .. string.format(" | %s d=%.0f dy=%.0f", enemigo.Nombre, dx, math.abs(p.Y - raiz.Position.Y))
+			txt = txt .. string.format(" mob=%.0f dy=%.0f", dx, math.abs(p.Y - raiz.Position.Y))
 		end
 		M.Panel.Text = txt
+	end
+	if dSpawn > 70 then
+		N.IrA(punto + Vector3.new(0, N.Util.AlturaPara(dSpawn), 0))
+		N.Aviso(string.format("%s [Lv %d] · %.0f m", spawn.Nombre, spawn.Nivel, dSpawn))
+		return
 	end
 	if enemigo then
 		if tickMision(ahora, enemigo) then return end
 		N.Combate(enemigo, "Farmeo")
 		return
 	end
-	tickMision(ahora, nil)
-	N.Patrullar(raiz)
+	N.IrA(punto + Vector3.new(0, 10, 0))
+	tickMision(ahora, { Nombre = spawn.Nombre, Nivel = spawn.Nivel })
 end
 
 function M.Detener()
