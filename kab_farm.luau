@@ -1,20 +1,37 @@
 local M = {}
 local N
 
+local function nivelDeMob(nombre)
+	if not nombre then return nil end
+	local buscado = N.Util.Normalizar(nombre)
+	for _, e in ipairs(N.Escaneo.enemigos) do
+		if e.Nivel and N.Util.Normalizar(e.Nombre) == buscado then return e.Nivel end
+	end
+	return nil
+end
+
+local function nivelMision(m)
+	if not m then return nil end
+	if m.Nivel and m.Nivel > 0 then return m.Nivel end
+	return nivelDeMob(m.Mob)
+end
+
 local function elegirMision()
 	local mio = N.Util.NivelJugador() or 1
 	local mejor, dif = nil, math.huge
 	for _, m in ipairs(N.Escaneo.misiones) do
-		local d = math.abs(m.Nivel - mio)
-		if m.Nivel <= mio + N.Config.MargenMision and d < dif then
+		local niv = nivelMision(m) or mio
+		local d = math.abs(niv - mio)
+		if niv <= mio + N.Config.MargenMision and d < dif then
 			mejor, dif = m, d
 		end
 	end
 	if mejor then return mejor end
 	dif = math.huge
 	for _, m in ipairs(N.Escaneo.misiones) do
-		if m.Nivel > mio then
-			local d = m.Nivel - mio
+		local niv = nivelMision(m) or mio
+		if niv > mio then
+			local d = niv - mio
 			if d < dif then
 				mejor, dif = m, d
 			end
@@ -23,11 +40,14 @@ local function elegirMision()
 	if mejor then return mejor end
 	dif = math.huge
 	for _, m in ipairs(N.Escaneo.misiones) do
-		local d = math.abs(m.Nivel - mio)
+		local niv = nivelMision(m) or mio
+		local d = math.abs(niv - mio)
 		if d < dif then
 			mejor, dif = m, d
 		end
 	end
+	return mejor
+end
 	return mejor
 end
 
