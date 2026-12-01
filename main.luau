@@ -1,4 +1,4 @@
---// KAB HUB v3.6 · Blox Fruits · archivo único
+--// KAB HUB v3.7 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -32,8 +32,9 @@ local COL = {
 	dim = Color3.fromRGB(150, 168, 195),
 }
 
-local State = { mode = nil, esp = false, skills = false, autoMin = false, margenJefe = 0,
-	alturaCombate = 8, weapon = nil, travelPos = nil, speed = 170, altura = CONFIG.Altura }
+local State = { mode = nil, esp = false, espIslas = false, skills = false, autoMin = false,
+	margenJefe = 0, alturaCombate = 8, weapon = nil, travelPos = nil, speed = 170,
+	altura = CONFIG.Altura }
 local Scan = { enemies = {}, spawns = {}, chests = {}, fruits = {}, islands = {} }
 local nombresJefe = {}
 local nivelesJefe = {}
@@ -94,6 +95,7 @@ end
 --// ---------- vuelo ----------
 local Fly = { on = false, pos = Vector3.zero, vel = Vector3.zero, target = nil,
 	dir = Vector3.new(0, 0, -1), saved = 16 }
+local Atasco = { pos = Vector3.zero, t = 0 }
 
 local function startFly()
 	if Fly.on then return end
@@ -104,6 +106,8 @@ local function startFly()
 	Fly.vel = Vector3.zero
 	Fly.target = hrp.Position + Vector3.new(0, 10, 0)
 	Fly.saved = hum.WalkSpeed > 0 and hum.WalkSpeed or 16
+	Atasco.pos = hrp.Position
+	Atasco.t = 0
 	hum.WalkSpeed = 0
 	hum.AutoRotate = false
 	for _, p in ipairs(c:GetDescendants()) do
@@ -197,6 +201,22 @@ RunService.RenderStepped:Connect(function(dt)
 	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
+
+	if dist > 25 then
+		if (hrp.Position - Atasco.pos).Magnitude > 2 then
+			Atasco.pos = hrp.Position
+			Atasco.t = 0
+		else
+			Atasco.t = Atasco.t + dt
+			if Atasco.t > 1.2 then
+				Atasco.t = 0
+				Fly.pos = Fly.pos + Vector3.new(0, 25, 0)
+			end
+		end
+	else
+		Atasco.pos = hrp.Position
+		Atasco.t = 0
+	end
 end)
 
 --// ---------- escaneo ----------
@@ -672,7 +692,7 @@ local function patrol()
 	local a = math.random() * math.pi * 2
 	local p = destino.pos + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(40, 120)
 	goToGround(p)
-	status("Yendo a otra isla · " .. destino.name)
+	status("Cambiando de isla · " .. destino.name)
 end
 
 local function farmTick()
@@ -820,7 +840,7 @@ local function chestTick()
 	if not Cofre.objetivo then
 		local nuevo = buscarCofre(hrp)
 		if not nuevo then
-			status("Sin cofres aquí · buscando otra isla")
+			status("Sin cofres aquí · cambiando de isla")
 			patrol()
 			return
 		end
@@ -832,7 +852,7 @@ local function chestTick()
 	local ch = Cofre.objetivo
 	local d3 = (ch.pos - hrp.Position).Magnitude
 
-	if d3 > 140 then
+	if d3 > 220 then
 		goToGround(ch.pos)
 		status(string.format("Cofre lejos · %d m", math.floor(d3)))
 		return
@@ -1009,16 +1029,20 @@ local function bossTick()
 end
 
 --// ---------- ESP ----------
-local espFolder, espLabels = nil, {}
+local espFolder = nil
+local espLabels = {}
+local islaLabels = {}
 
-local function espLabel(model)
-	local l = espLabels[model]
-	if l and l.anchor.Parent then return l end
+local function asegurarCarpetaESP()
 	if not espFolder or not espFolder.Parent then
 		espFolder = Instance.new("Folder")
 		espFolder.Name = "KAB_ESP"
 		espFolder.Parent = WS
 	end
+	return espFolder
+end
+
+local function crearEtiqueta(pos, color)
 	local anchor = Instance.new("Part")
 	anchor.Anchored = true
 	anchor.CanCollide = false
@@ -1026,11 +1050,12 @@ local function espLabel(model)
 	anchor.CanTouch = false
 	anchor.Transparency = 1
 	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-	anchor.Parent = espFolder
+	anchor.CFrame = CFrame.new(pos)
+	anchor.Parent = asegurarCarpetaESP()
 	local bill = Instance.new("BillboardGui")
-	bill.Size = UDim2.fromOffset(240, 26)
+	bill.Size = UDim2.fromOffset(250, 26)
 	bill.AlwaysOnTop = true
-	bill.MaxDistance = 6000
+	bill.MaxDistance = 20000
 	bill.Adornee = anchor
 	bill.Parent = anchor
 	local txt = Instance.new("TextLabel")
@@ -1038,50 +1063,90 @@ local function espLabel(model)
 	txt.BackgroundTransparency = 1
 	txt.Font = Enum.Font.GothamBold
 	txt.TextSize = 13
-	txt.TextColor3 = COL.accent
+	txt.TextColor3 = color
 	txt.TextStrokeTransparency = 0.2
 	txt.Text = ""
 	txt.Parent = bill
-	local hl = Instance.new("Highlight")
-	hl.Name = "KAB_HL"
-	hl.FillColor = COL.accent
-	hl.OutlineColor = Color3.new(1, 1, 1)
-	hl.FillTransparency = 0.55
-	hl.OutlineTransparency = 0
-	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	hl.Parent = model
-	l = { anchor = anchor, text = txt, hl = hl }
-	espLabels[model] = l
-	return l
+	return { anchor = anchor, text = txt }
+end
+
+local function limpiarFrutas()
+	for model, l in pairs(espLabels) do
+		if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
+		if l.hl and l.hl.Parent then l.hl:Destroy() end
+		espLabels[model] = nil
+	end
+end
+
+local function limpiarIslas()
+	for nombre, l in pairs(islaLabels) do
+		if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
+		islaLabels[nombre] = nil
+	end
 end
 
 local function updateESP()
 	local _, hrp = getChar()
 	if not hrp then return end
-	local alive = {}
-	for _, f in ipairs(Scan.fruits) do
-		if f.model.Parent and f.part.Parent then
-			alive[f.model] = true
-			local l = espLabel(f.model)
-			l.anchor.CFrame = CFrame.new(f.part.Position)
-			l.text.Text = string.format("%s · %d m", f.name, math.floor((f.part.Position - hrp.Position).Magnitude))
+
+	local vivas = {}
+	if State.esp then
+		for _, f in ipairs(Scan.fruits) do
+			if f.model.Parent and f.part.Parent then
+				vivas[f.model] = true
+				local l = espLabels[f.model]
+				if not l or not l.anchor.Parent then
+					l = crearEtiqueta(f.part.Position, COL.accent)
+					local hl = Instance.new("Highlight")
+					hl.Name = "KAB_HL"
+					hl.FillColor = COL.accent
+					hl.OutlineColor = Color3.new(1, 1, 1)
+					hl.FillTransparency = 0.55
+					hl.OutlineTransparency = 0
+					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					hl.Parent = f.model
+					l.hl = hl
+					espLabels[f.model] = l
+				end
+				l.anchor.CFrame = CFrame.new(f.part.Position)
+				l.text.Text = string.format("%s · %d m", f.name,
+					math.floor((f.part.Position - hrp.Position).Magnitude))
+			end
 		end
 	end
 	for model, l in pairs(espLabels) do
-		if not alive[model] or not model.Parent then
+		if not vivas[model] or not model.Parent then
 			if l.anchor then l.anchor:Destroy() end
 			if l.hl then l.hl:Destroy() end
 			espLabels[model] = nil
 		end
 	end
+
+	local vistas = {}
+	if State.espIslas then
+		for _, isl in ipairs(Scan.islands) do
+			vistas[isl.name] = true
+			local l = islaLabels[isl.name]
+			if not l or not l.anchor.Parent then
+				l = crearEtiqueta(isl.pos + Vector3.new(0, 40, 0), COL.gold)
+				islaLabels[isl.name] = l
+			end
+			l.anchor.CFrame = CFrame.new(isl.pos + Vector3.new(0, 40, 0))
+			l.text.Text = string.format("%s · %d m", isl.name,
+				math.floor((isl.pos - hrp.Position).Magnitude))
+		end
+	end
+	for nombre, l in pairs(islaLabels) do
+		if not vistas[nombre] then
+			if l.anchor then l.anchor:Destroy() end
+			islaLabels[nombre] = nil
+		end
+	end
 end
 
 local function clearESP()
-	for _, l in pairs(espLabels) do
-		if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
-		if l.hl and l.hl.Parent then l.hl:Destroy() end
-	end
-	table.clear(espLabels)
+	limpiarFrutas()
+	limpiarIslas()
 	if espFolder and espFolder.Parent then espFolder:Destroy() end
 	espFolder = nil
 end
@@ -1136,7 +1201,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v3.6"
+title.Text = "KAB HUB v3.7"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1577,7 +1642,7 @@ corner(infoJefes, 6)
 local chestPage = addTab("Cofres")
 addHeader(chestPage, "COFRES")
 local chestToggle = addToggle(chestPage, "Auto cofres",
-	"Recorre el mar abriendo cofres. Bloquea por posición los ya abiertos.",
+	"Recorre el mar abriendo cofres sin límite de distancia.",
 	function(v)
 		if v then
 			State.mode = "chests"
@@ -1591,18 +1656,25 @@ local chestToggle = addToggle(chestPage, "Auto cofres",
 		end
 	end)
 
-local fruitPage = addTab("Frutas")
-addHeader(fruitPage, "FRUTAS EN EL MAPA")
-local espToggle = addToggle(fruitPage, "ESP de frutas",
-	"Marca las frutas tiradas con nombre y distancia.",
+local espPage = addTab("ESP")
+addHeader(espPage, "FRUTAS")
+local espFrutas = addToggle(espPage, "ESP de frutas",
+	"Muestra las frutas tiradas en todo el mar con nombre y distancia.",
 	function(v)
 		State.esp = v
-		if not v then clearESP() end
+		if not v then limpiarFrutas() end
+	end)
+addHeader(espPage, "ISLAS")
+local espIslas = addToggle(espPage, "ESP de islas",
+	"Muestra todas las islas del mar con su distancia.",
+	function(v)
+		State.espIslas = v
+		if not v then limpiarIslas() end
 	end)
 
-local travelPage = addTab("Viaje")
-addHeader(travelPage, "ISLAS")
-local islandDrop = addDropdown(travelPage, "Elegir destino", 170)
+local tpPage = addTab("Teleport")
+addHeader(tpPage, "ISLAS")
+local islandDrop = addDropdown(tpPage, "Elegir destino", 170)
 islandDrop.OnSelect = function(_, text)
 	for _, isl in ipairs(Scan.islands) do
 		if isl.name == text then
@@ -1611,8 +1683,8 @@ islandDrop.OnSelect = function(_, text)
 		end
 	end
 end
-addHeader(travelPage, "TELETRANSPORTE")
-local travelToggle = addToggle(travelPage, "Ir a la isla",
+addHeader(tpPage, "TELETRANSPORTE")
+local travelToggle = addToggle(tpPage, "Ir a la isla",
 	"Vuela al destino y se queda flotando ahí.",
 	function(v)
 		if v then
@@ -1776,11 +1848,11 @@ local function tick()
 		nextScan.chests = now + 4
 		pcall(refreshChests)
 	end
-	if State.esp and now >= nextScan.fruits then
+	if (State.esp or State.espIslas) and now >= nextScan.fruits then
 		nextScan.fruits = now + 2
 		pcall(refreshFruits)
 	end
-	if State.esp then pcall(updateESP) end
+	if State.esp or State.espIslas then pcall(updateESP) end
 
 	if State.mode == "farm" then
 		pcall(farmTick)
@@ -1854,4 +1926,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v3.6 cargado")
+status("KAB HUB v3.7 cargado")
