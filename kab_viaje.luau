@@ -1,11 +1,12 @@
 local M = {}
 local N
 local elegida
+local lista, cuenta = nil, -1
 
-function M.Montar(pagina, nucleo)
-	N = nucleo
-	pagina.Encabezado(pagina, "ISLAS")
-	local lista = pagina.Desplegable(pagina, "Elegir destino", 170)
+local function refrescar()
+	local n = #N.Escaneo.islas
+	if not lista or n == cuenta then return end
+	cuenta = n
 	local opciones = {}
 	for _, isla in ipairs(N.Escaneo.islas) do
 		table.insert(opciones, {
@@ -14,8 +15,17 @@ function M.Montar(pagina, nucleo)
 		})
 	end
 	lista.PonerOpciones(opciones)
-	if #opciones > 0 then lista.PonerTexto(opciones[1].Texto) end
+	if elegida and not elegida.Objeto.Parent then elegida = nil end
+	if not elegida and #opciones > 0 then
+		elegida = N.Escaneo.islas[1]
+		lista.PonerTexto(opciones[1].Texto)
+	end
+end
 
+function M.Montar(pagina, nucleo)
+	N = nucleo
+	pagina.Encabezado(pagina, "ISLAS")
+	lista = pagina.Desplegable(pagina, "Elegir destino", 170)
 	pagina.Encabezado(pagina, "TELETRANSPORTE")
 	M.Interruptor = pagina.Interruptor(pagina, "Ir a la isla",
 		"Vuela al destino, aterriza y bloquea al personaje en el suelo.",
@@ -37,6 +47,7 @@ function M.Montar(pagina, nucleo)
 end
 
 function M.Tick()
+	refrescar()
 	local _, raiz = N.Util.Char()
 	if not raiz or not M.Destino then return end
 	local d = (M.Destino - raiz.Position).Magnitude
