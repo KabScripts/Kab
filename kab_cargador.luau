@@ -8,7 +8,7 @@ getgenv().KAB_Marca = tick()
 
 local Jugadores = game:GetService("Players")
 local RAIZ = "https://raw.githubusercontent.com/jancarlosd48-design/Jean-hub/main/"
-local SUFIJO = "?v=3"
+local SUFIJO = "?v=5"
 
 local function traer(ruta)
 	local ok, res = pcall(function() return game:HttpGet(RAIZ .. ruta .. SUFIJO) end)
