@@ -1,4 +1,4 @@
---// KAB HUB v3.4 · Blox Fruits · archivo único
+--// KAB HUB v3.5 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -16,7 +16,7 @@ local PG = LP:WaitForChild("PlayerGui")
 local CONFIG = {
 	FlyMax = 260, FlyMin = 60, Combate = 12,
 	AtaqueCada = 0.1, Habilidad = 0.6, Margen = 25,
-	RangoCofre = 8, RangoSpawn = 150, Altura = 45,
+	RangoCofre = 7, RangoSpawn = 150, Altura = 45,
 	Grupo = 45, RadioAtaque = 22,
 }
 
@@ -107,7 +107,9 @@ local function startFly()
 	hum.WalkSpeed = 0
 	hum.AutoRotate = false
 	for _, p in ipairs(c:GetDescendants()) do
-		if p:IsA("BasePart") then p.CanCollide = false end
+		if p:IsA("BasePart") then
+			p.CanCollide = false
+		end
 	end
 	hrp.Anchored = false
 	hrp.CanCollide = false
@@ -346,7 +348,7 @@ local function refreshChests()
 		end
 	end
 	if #out == 0 and os.clock() >= chestDeepAt then
-		chestDeepAt = os.clock() + 8
+		chestDeepAt = os.clock() + 12
 		local count = 0
 		for _, o in ipairs(WS:GetDescendants()) do
 			count = count + 1
@@ -699,7 +701,14 @@ local function farmTick()
 end
 
 --// ---------- cofres ----------
-local Cofre = { modelo = nil, intentos = 0 }
+local Cofre = { objetivo = nil, intentos = 0, lock = 0 }
+
+local function cofreValido(ch)
+	if not ch or not ch.model or not ch.model.Parent then return false end
+	if not ch.part or not ch.part.Parent then return false end
+	if looted[ch.model] then return false end
+	return true
+end
 
 local function abrirCofre(ch)
 	local c, hrp = getChar()
@@ -739,35 +748,56 @@ local function abrirCofre(ch)
 	end
 end
 
-local function cofreObjetivo(hrp)
-	local near, dNear = nearbyChest(60)
-	if near then return near, dNear end
+local function buscarCofre(hrp)
+	local near = nearbyChest(80)
+	if cofreValido(near) then return near end
 	local best, bestD = nil, math.huge
 	for _, ch in ipairs(Scan.chests) do
-		if not looted[ch.model] and ch.part.Parent then
+		if cofreValido(ch) then
 			local d = (ch.pos - hrp.Position).Magnitude
 			if d < bestD then
 				best, bestD = ch, d
 			end
 		end
 	end
-	return best, bestD
+	return best
 end
 
 local function chestTick()
 	local c, hrp = getChar()
 	if not hrp then return end
 
-	local objetivo, dist = cofreObjetivo(hrp)
-	if not objetivo then
-		status("Sin cofres · patrullando")
-		patrol()
+	if Cofre.objetivo and (not cofreValido(Cofre.objetivo) or os.clock() - Cofre.lock > 45) then
+		if Cofre.objetivo and Cofre.objetivo.model then
+			looted[Cofre.objetivo.model] = true
+		end
+		Cofre.objetivo = nil
+		Cofre.intentos = 0
+	end
+
+	if not Cofre.objetivo then
+		local nuevo = buscarCofre(hrp)
+		if not nuevo then
+			status("Sin cofres · patrullando")
+			patrol()
+			return
+		end
+		Cofre.objetivo = nuevo
+		Cofre.intentos = 0
+		Cofre.lock = os.clock()
+	end
+
+	local ch = Cofre.objetivo
+	local d3 = (ch.pos - hrp.Position).Magnitude
+
+	if d3 > 140 then
+		goToGround(ch.pos)
+		status(string.format("Cofre lejos · %d m", math.floor(d3)))
 		return
 	end
 
-	local d3 = (objetivo.pos - hrp.Position).Magnitude
 	if d3 > CONFIG.RangoCofre then
-		goTo(objetivo.pos + Vector3.new(0, 4, 0))
+		goTo(ch.pos + Vector3.new(0, 5, 0))
 		status(string.format("Cofre · %d m", math.floor(d3)))
 		return
 	end
@@ -777,24 +807,19 @@ local function chestTick()
 	end
 	local _, r2 = getChar()
 	if r2 then
-		r2.CFrame = CFrame.new(objetivo.pos + Vector3.new(0, 4, 0))
+		r2.CFrame = CFrame.new(ch.pos + Vector3.new(0, 4, 0))
 	end
 	task.wait(0.2)
 
-	if Cofre.modelo ~= objetivo.model then
-		Cofre.modelo = objetivo.model
-		Cofre.intentos = 0
-	end
 	Cofre.intentos = Cofre.intentos + 1
-
-	abrirCofre(objetivo)
+	abrirCofre(ch)
 	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
 
 	task.wait(0.45)
 
 	if Cofre.intentos >= 3 then
-		looted[objetivo.model] = true
-		Cofre.modelo = nil
+		looted[ch.model] = true
+		Cofre.objetivo = nil
 		Cofre.intentos = 0
 	end
 end
@@ -1064,7 +1089,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v3.4"
+title.Text = "KAB HUB v3.5"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1505,7 +1530,7 @@ corner(infoJefes, 6)
 local chestPage = addTab("Cofres")
 addHeader(chestPage, "COFRES")
 local chestToggle = addToggle(chestPage, "Auto cofres",
-	"Se posa encima del cofre y lo abre por prompt, clic y toque.",
+	"Va a todos los cofres del mapa, sin límite de distancia.",
 	function(v)
 		if v then
 			State.mode = "chests"
@@ -1700,8 +1725,8 @@ local function tick()
 		refreshWeaponsAt = now + 5
 		pcall(refreshWeaponList)
 	end
-	if (State.mode == "chests" or State.esp) and now >= nextScan.chests then
-		nextScan.chests = now + 3
+	if State.mode == "chests" and now >= nextScan.chests then
+		nextScan.chests = now + 4
 		pcall(refreshChests)
 	end
 	if State.esp and now >= nextScan.fruits then
@@ -1782,4 +1807,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v3.4 cargado")
+status("KAB HUB v3.5 cargado")
