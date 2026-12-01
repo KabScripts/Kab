@@ -242,7 +242,8 @@ local function carpetaEnemigos()
 	if carpeta and carpeta.Parent then return carpeta end
 	if os.clock() - tiempoCarpeta < 4 then return nil end
 	tiempoCarpeta = os.clock()
-	local fija = Espacio:FindFirstChild("Enemies") or Espacio:FindFirstChild("enemies")
+	local fija = Espacio:FindFirstChild("Enemies") or Espacio:FindFirstChild("Enemigos")
+		or Espacio:FindFirstChild("enemies")
 	if fija then
 		carpeta = fija
 		return fija
@@ -304,7 +305,8 @@ local function escanearObjetos()
 		if not vistos[o] then
 			local clase = o.ClassName
 			local nombre = o.Name:lower()
-			if (clase == "Model" or clase == "BasePart") and nombre:find("chest", 1, true) then
+			if (clase == "Model" or clase == "BasePart")
+				and (nombre:find("chest", 1, true) or nombre:find("cofre", 1, true)) then
 				local p = o:IsA("BasePart") and o or raizDe(o)
 				if p then
 					vistos[o] = true
@@ -342,11 +344,11 @@ end
 N.Util.EscanearObjetos = escanearObjetos
 
 local function escanearMisiones()
-	local lista = {}
-	local carpetaNpc = Espacio:FindFirstChild("NPCs") or Espacio:FindFirstChild("Islands")
-	if carpetaNpc then
-		for _, d in ipairs(carpetaNpc:GetDescendants()) do
-			if d:IsA("ProximityPrompt") and d.Name == "Quest" then
+	local lista, vistos = {}, {}
+	local function revisar(c)
+		for _, d in ipairs(c:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Name:lower():find("quest") and not vistos[d] then
+				vistos[d] = true
 				local modelo = d:FindFirstAncestorOfClass("Model")
 				local parte = modelo and raizDe(modelo)
 				if modelo and parte then
@@ -358,8 +360,14 @@ local function escanearMisiones()
 			end
 		end
 	end
+	for _, nombre in ipairs({ "NPCs", "Npcs", "NPC", "Npc", "Islands", "Map" }) do
+		local c = Espacio:FindFirstChild(nombre)
+		if c then revisar(c) end
+	end
+	if #lista == 0 then revisar(Espacio) end
 	Escaneo.misiones = lista
 end
+
 N.Util.EscanearMisiones = escanearMisiones
 
 local function escanearIslas()
@@ -687,7 +695,7 @@ local function informe()
 	local l = {}
 	l[#l + 1] = string.format("workspace: %d hijos · %d descendientes",
 		#Espacio:GetChildren(), #Espacio:GetDescendants())
-	for _, nombre in ipairs({ "Enemies", "CofreModels", "NPCs", "Map", "Personajes" }) do
+	for _, nombre in ipairs({ "Enemies", "Enemigos", "CofreModels", "NPCs", "Map", "Personajes" }) do
 		local o = Espacio:FindFirstChild(nombre)
 		l[#l + 1] = o and string.format("%s: existe (%d hijos)", nombre, #o:GetChildren())
 			or (nombre .. ": no existe")
