@@ -39,8 +39,8 @@ local function elegirEnemigo(pos)
 		local nivel = e.Nivel or mio
 		local d = math.abs(nivel - mio)
 		local ok = mob and N.Util.Normalizar(e.Nombre):find(mob, 1, true)
-		local p = (e.Raiz.Position - pos).Magnitude + d * 20
-		if nivel < mio then p += 400 end
+		local p = (e.Raiz.Position - pos).Magnitude + d * 25
+		if nivel < mio then p += 40 end
 		if ok then p -= 150 end
 		return p, d, ok
 	end
@@ -58,7 +58,7 @@ local function elegirEnemigo(pos)
 	end
 	if mejor then return mejor end
 	for _, e in ipairs(N.Escaneo.enemigos) do
-		if N.Util.Vivo(e) and (e.Nivel or mio) > mio then
+		if N.Util.Vivo(e) then
 			local p = puntuar(e)
 			if not mejorP or p < mejorP then
 				mejor, mejorP = e, p
