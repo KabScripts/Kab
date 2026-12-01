@@ -361,7 +361,7 @@ local function escanearMisiones()
 			end
 		end
 	end
-	for _, nombre in ipairs({ "NPCs", "Npcs", "NPC", "Npc", "Islands", "Map" }) do
+	for _, nombre in ipairs({ "NPCs", "Npcs", "NPC", "Npc", "_WorldOrigin", "Game", "Islands", "Map" }) do
 		local c = Espacio:FindFirstChild(nombre)
 		if c then revisar(c) end
 	end
