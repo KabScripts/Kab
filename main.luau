@@ -1,4 +1,4 @@
---// KAB HUB v4.3 · Blox Fruits · archivo único
+--// KAB HUB v4.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -95,7 +95,7 @@ end
 --// ---------- vuelo ----------
 local Fly = { on = false, pos = Vector3.zero, vel = Vector3.zero, target = nil,
 	dir = Vector3.new(0, 0, -1), saved = 16, bv = nil }
-local Atasco = { pos = Vector3.zero, t = 0 }
+local Atasco = { pos = Vector3.zero, t = 0, n = 0 }
 local noclipAt = 0
 
 local function aplicarNoclip()
@@ -132,6 +132,7 @@ local function startFly()
 	Fly.saved = hum.WalkSpeed > 0 and hum.WalkSpeed or 16
 	Atasco.pos = hrp.Position
 	Atasco.t = 0
+	Atasco.n = 0
 	hum.WalkSpeed = 0
 	hum.AutoRotate = false
 	aplicarNoclip()
@@ -209,7 +210,7 @@ RunService.RenderStepped:Connect(function(dt)
 	Fly.bv.Velocity = Vector3.zero
 
 	if os.clock() >= noclipAt then
-		noclipAt = os.clock() + 0.4
+		noclipAt = os.clock() + 0.15
 		aplicarNoclip()
 	end
 
@@ -247,20 +248,32 @@ RunService.RenderStepped:Connect(function(dt)
 	hrp.AssemblyLinearVelocity = Vector3.zero
 	hrp.AssemblyAngularVelocity = Vector3.zero
 
-	if dist > 25 then
-		if (hrp.Position - Atasco.pos).Magnitude > 2 then
+	if dist > 30 then
+		if (hrp.Position - Atasco.pos).Magnitude > 3 then
 			Atasco.pos = hrp.Position
 			Atasco.t = 0
+			Atasco.n = 0
 		else
 			Atasco.t = Atasco.t + dt
-			if Atasco.t > 1 then
+			if Atasco.t > 0.8 then
 				Atasco.t = 0
-				Fly.pos = Fly.pos + Vector3.new(0, 30, 0)
+				Atasco.n = Atasco.n + 1
+				if Atasco.n <= 2 then
+					Fly.pos = Fly.pos + Vector3.new(0, 55, 0)
+					Fly.vel = Vector3.zero
+				else
+					Atasco.n = 0
+					local destino = t + Vector3.new(0, 40, 0)
+					Fly.pos = destino
+					Fly.vel = Vector3.zero
+				end
+				hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 			end
 		end
 	else
 		Atasco.pos = hrp.Position
 		Atasco.t = 0
+		Atasco.n = 0
 	end
 end)
 
@@ -797,6 +810,7 @@ local Cofre = {
 	mejorD = math.huge,
 	patrulla = nil,
 	patrullaAt = 0,
+	cercaAt = nil,
 }
 local Islas = { visitadas = {} }
 
@@ -887,10 +901,10 @@ local function elegirPatrulla(hrp)
 		local g = groundAt(isl.pos)
 		local y = isl.pos.Y
 		if g then y = g.Y end
-		return Vector3.new(isl.pos.X, y + State.altura, isl.pos.Z)
+		return Vector3.new(isl.pos.X, y + 110, isl.pos.Z)
 	end
 	local a = math.random() * math.pi * 2
-	return hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(400, 900)
+	return hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(400, 900) + Vector3.new(0, 80, 0)
 end
 
 local function chestTick()
@@ -918,6 +932,7 @@ local function chestTick()
 		if not cofreValido(Cofre.objetivo) then
 			Cofre.objetivo = nil
 			Cofre.intentos = 0
+			Cofre.cercaAt = nil
 		else
 			local dNow = (Cofre.objetivo.part.Position - hrp.Position).Magnitude
 			if dNow < Cofre.mejorD - 4 then
@@ -928,6 +943,7 @@ local function chestTick()
 				marcarHecho(Cofre.objetivo)
 				Cofre.objetivo = nil
 				Cofre.intentos = 0
+				Cofre.cercaAt = nil
 				status("Cofre inalcanzable · siguiente")
 				return
 			end
@@ -942,6 +958,7 @@ local function chestTick()
 			Cofre.mejorD = math.huge
 			Cofre.lock = ahora
 			Cofre.patrulla = nil
+			Cofre.cercaAt = nil
 		else
 			if not Cofre.patrulla
 				or ahora - Cofre.patrullaAt > 20
@@ -957,26 +974,34 @@ local function chestTick()
 
 	local e = Cofre.objetivo
 	local pos = e.part.Position
-	local d = (pos - hrp.Position).Magnitude
+	local plano = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
+	local dFlat = plano.Magnitude
+	local d3 = (pos - hrp.Position).Magnitude
 
-	if d > 220 then
-		goTo(pos + Vector3.new(0, 70, 0))
-		status(string.format("Cofre lejos · %d m", math.floor(d)))
+	if dFlat > 60 then
+		Cofre.cercaAt = nil
+		goTo(Vector3.new(pos.X, pos.Y + 130, pos.Z))
+		status(string.format("Cofre lejos · %d m", math.floor(dFlat)))
 		return
 	end
 
-	if d > 18 then
-		goTo(pos + Vector3.new(0, 12, 0))
-		status(string.format("Cofre · %d m", math.floor(d)))
+	if d3 > 7 then
+		if not Cofre.cercaAt then Cofre.cercaAt = ahora end
+		if ahora - Cofre.cercaAt > 4 then
+			Cofre.cercaAt = nil
+			local destino = pos + Vector3.new(0, 3.5, 0)
+			Fly.pos = destino
+			Fly.vel = Vector3.zero
+			Fly.target = destino
+			hrp.CFrame = CFrame.lookAt(destino, destino + Fly.dir)
+		else
+			goTo(pos + Vector3.new(0, 3.5, 0))
+		end
+		status(string.format("Cofre · %d m", math.floor(d3)))
 		return
 	end
 
-	if d > 6 then
-		goTo(pos + Vector3.new(0, 3.5, 0))
-		status(string.format("Cofre · %d m", math.floor(d)))
-		return
-	end
-
+	Cofre.cercaAt = nil
 	Cofre.intentos = Cofre.intentos + 1
 	local prompt = abrirCofre(e)
 	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
@@ -1255,7 +1280,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v43"
+gui.Name = "KAB_v44"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1304,7 +1329,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.3"
+title.Text = "KAB HUB v4.4"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1764,7 +1789,7 @@ local infoCofres = Instance.new("TextLabel")
 infoCofres.Size = UDim2.new(1, 0, 0, 54)
 infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 infoCofres.BorderSizePixel = 0
-infoCofres.Text = "Escanea todo el mapa y abre cada cofre una vez. Marca los abiertos por 10 min para no volver a ellos."
+infoCofres.Text = "Vuela alto entre islas y baja al cofre. Si un cofre no responde, lo deja 10 min y sigue."
 infoCofres.TextColor3 = COL.dim
 infoCofres.Font = Enum.Font.Gotham
 infoCofres.TextSize = 10
@@ -2043,4 +2068,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.3 cargado")
+status("KAB HUB v4.4 cargado")
