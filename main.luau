@@ -1,4 +1,4 @@
---// KAB HUB v4.2 · Blox Fruits · archivo único
+--// KAB HUB v4.3 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -351,8 +351,9 @@ local function refreshSpawns()
 end
 
 --// ---------- cofres: registro ----------
-local looted = setmetatable({}, { __mode = "k" })
-local LOOT_TTL = 60
+local hecho = setmetatable({}, { __mode = "k" })
+local hechoPos = {}
+local HECHO_TTL = 600
 local CHEST_WORDS = { "chest", "cofre", "crate", "treasure" }
 
 local Cofres = {
@@ -361,6 +362,10 @@ local Cofres = {
 	ultimoProfundo = 0,
 	profundoActivo = false,
 }
+
+local function clavePos(pos)
+	return string.format("%d,%d,%d", math.floor(pos.X / 3), math.floor(pos.Y / 3), math.floor(pos.Z / 3))
+end
 
 local function esNombreCofre(n)
 	n = string.lower(tostring(n))
@@ -424,17 +429,34 @@ local function escanearCofresProfundo()
 	end
 end
 
-local function cofreYaAbierto(model)
-	local t = looted[model]
-	return t ~= nil and os.clock() - t < LOOT_TTL
+local function marcarHecho(e)
+	if not e then return end
+	local ahora = os.clock()
+	if e.model then hecho[e.model] = ahora end
+	if e.part then hechoPos[clavePos(e.part.Position)] = ahora end
+end
+
+local function cofreHecho(e)
+	if not e then return false end
+	local ahora = os.clock()
+	if e.model and hecho[e.model] and ahora - hecho[e.model] < HECHO_TTL then
+		return true
+	end
+	if e.part then
+		local t = hechoPos[clavePos(e.part.Position)]
+		if t and ahora - t < HECHO_TTL then return true end
+	end
+	return false
 end
 
 local function contarCofres()
-	local n = 0
-	for m in pairs(Cofres.modelos) do
-		if m.Parent then n = n + 1 end
+	local pend = 0
+	for m, e in pairs(Cofres.modelos) do
+		if m.Parent and not cofreHecho(e) then
+			pend = pend + 1
+		end
 	end
-	return n
+	return pend
 end
 
 local FRUIT_WORDS = { "fruit", "fruta" }
@@ -773,7 +795,6 @@ local Cofre = {
 	intentos = 0,
 	lock = 0,
 	mejorD = math.huge,
-	ignorar = {},
 	patrulla = nil,
 	patrullaAt = 0,
 }
@@ -782,9 +803,7 @@ local Islas = { visitadas = {} }
 local function cofreValido(e)
 	if not e or not e.model or not e.model.Parent then return false end
 	if not e.part or not e.part.Parent then return false end
-	if cofreYaAbierto(e.model) then return false end
-	local ig = Cofre.ignorar[e.model]
-	if ig and os.clock() < ig then return false end
+	if cofreHecho(e) then return false end
 	return true
 end
 
@@ -906,7 +925,7 @@ local function chestTick()
 				Cofre.lock = ahora
 			end
 			if ahora - Cofre.lock > 20 then
-				Cofre.ignorar[Cofre.objetivo.model] = ahora + 60
+				marcarHecho(Cofre.objetivo)
 				Cofre.objetivo = nil
 				Cofre.intentos = 0
 				status("Cofre inalcanzable · siguiente")
@@ -931,7 +950,7 @@ local function chestTick()
 				Cofre.patrullaAt = ahora
 			end
 			goTo(Cofre.patrulla)
-			status("Sin cofres · explorando")
+			status("Sin cofres pendientes · explorando")
 			return
 		end
 	end
@@ -968,11 +987,11 @@ local function chestTick()
 	if prompt and prompt.Enabled == false then abierto = true end
 
 	if abierto then
-		looted[e.model] = os.clock()
+		marcarHecho(e)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
 	elseif Cofre.intentos >= 3 then
-		Cofre.ignorar[e.model] = os.clock() + 20
+		marcarHecho(e)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
 		status("Cofre sin respuesta · siguiente")
@@ -1236,7 +1255,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v42"
+gui.Name = "KAB_v43"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1285,7 +1304,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.2"
+title.Text = "KAB HUB v4.3"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1745,7 +1764,7 @@ local infoCofres = Instance.new("TextLabel")
 infoCofres.Size = UDim2.new(1, 0, 0, 54)
 infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 infoCofres.BorderSizePixel = 0
-infoCofres.Text = "Escanea todo el mapa y vuela al cofre más cercano sin detenerse. Si un cofre no responde, lo deja 20 s y sigue."
+infoCofres.Text = "Escanea todo el mapa y abre cada cofre una vez. Marca los abiertos por 10 min para no volver a ellos."
 infoCofres.TextColor3 = COL.dim
 infoCofres.Font = Enum.Font.Gotham
 infoCofres.TextSize = 10
@@ -2024,4 +2043,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.2 cargado")
+status("KAB HUB v4.3 cargado")
