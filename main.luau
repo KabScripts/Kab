@@ -1,4 +1,4 @@
---// KAB HUB v4.6 · Blox Fruits · archivo único
+--// KAB HUB v4.7 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -397,7 +397,8 @@ end
 local hecho = setmetatable({}, { __mode = "k" })
 local hechoPos = {}
 local HECHO_TTL = 600
-local CHEST_WORDS = { "chest", "cofre", "crate", "treasure" }
+local CHEST_WORDS = { "chest", "cofre" }
+local NO_COFRE = { "crate", "barrel", "box", "debris", "plank", "spawn", "point", "marker", "trigger" }
 
 local Cofres = {
 	modelos = {},
@@ -412,6 +413,9 @@ end
 
 local function esNombreCofre(n)
 	n = string.lower(tostring(n))
+	for _, w in ipairs(NO_COFRE) do
+		if string.find(n, w, 1, true) then return false end
+	end
 	for _, w in ipairs(CHEST_WORDS) do
 		if string.find(n, w, 1, true) then return true end
 	end
@@ -424,11 +428,7 @@ local function registrarCofre(o)
 	if o:IsA("Folder") then return end
 	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
 	if o:IsDescendantOf(LP) then return end
-	local n = string.lower(o.Name)
-	if string.find(n, "spawn", 1, true) or string.find(n, "point", 1, true)
-		or string.find(n, "marker", 1, true) or string.find(n, "trigger", 1, true) then
-		return
-	end
+	if not esNombreCofre(o.Name) then return end
 	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
 	if not part then return end
 	Cofres.modelos[o] = {
@@ -1004,19 +1004,19 @@ local function chestTick()
 
 	if d3 > 200 then
 		goTo(pos + Vector3.new(0, 60, 0))
-		status(string.format("Cofre lejos · %d m", math.floor(d3)))
+		status(string.format("%s · lejos %d m", e.model.Name, math.floor(d3)))
 		return
 	end
 
 	if d3 > 6 then
 		goTo(pos + Vector3.new(0, 5, 0))
-		status(string.format("Cofre · %d m", math.floor(d3)))
+		status(string.format("%s · %d m", e.model.Name, math.floor(d3)))
 		return
 	end
 
 	Cofre.intentos = Cofre.intentos + 1
 	local prompt = abrirCofre(e)
-	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
+	status(string.format("Abriendo %s · intento %d", e.model.Name, Cofre.intentos))
 	task.wait(0.3)
 
 	local abierto = false
@@ -1027,11 +1027,11 @@ local function chestTick()
 		marcarHecho(e)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
-	elseif Cofre.intentos >= 3 then
+	elseif Cofre.intentos >= 2 then
 		marcarHecho(e)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
-		status("Cofre sin respuesta · siguiente")
+		status("Sin respuesta: " .. e.model.Name .. " · siguiente")
 	end
 end
 
@@ -1292,7 +1292,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v46"
+gui.Name = "KAB_v47"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1341,7 +1341,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.6"
+title.Text = "KAB HUB v4.7"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1801,7 +1801,7 @@ local infoCofres = Instance.new("TextLabel")
 infoCofres.Size = UDim2.new(1, 0, 0, 54)
 infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 infoCofres.BorderSizePixel = 0
-infoCofres.Text = "Vuela por velocidad física atravesando todo. Si un cofre no responde, lo deja 10 min y sigue."
+infoCofres.Text = "Solo cofres reales (Chest/Cofre). Las cajas y barriles quedan excluidos."
 infoCofres.TextColor3 = COL.dim
 infoCofres.Font = Enum.Font.Gotham
 infoCofres.TextSize = 10
@@ -2080,4 +2080,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.6 cargado")
+status("KAB HUB v4.7 cargado")
