@@ -719,7 +719,10 @@ end
 
 local function invokeCommF(...)
 	if not CommF then return nil end
-	local ok, res = pcall(function() return CommF:InvokeServer(...) end)
+	local args = { ... }
+	local ok, res = pcall(function()
+		return CommF:InvokeServer(table.unpack(args))
+	end)
 	if ok then return res end
 	return nil
 end
