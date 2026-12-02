@@ -1,4 +1,4 @@
---// KAB HUB v5.4 · Blox Fruits · archivo único
+--// KAB HUB v5.5 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -948,6 +948,8 @@ local Quest = {
 	recompensas = 0,
 	error = "",
 	spawnKey = nil,
+	fallos = 0,
+	rendirseHasta = 0,
 }
 
 local QuestGivers = {}
@@ -1035,7 +1037,7 @@ local function buscarBotonAceptar()
 				return g
 			end
 			if string.find(t, "start", 1, true) or string.find(t, "begin", 1, true)
-				or string.find(t, "take", 1, true) then
+				or string.find(t, "take", 1, true) or string.find(t, "yes", 1, true) then
 				table.insert(alternos, g)
 			end
 		end
@@ -1059,7 +1061,7 @@ end
 
 local function intentarQuest(qg, spawn)
 	local ahora = os.clock()
-	if ahora - Quest.ultimoIntento < 2.5 then return end
+	if ahora - Quest.ultimoIntento < 2.5 then return false end
 	Quest.ultimoIntento = ahora
 
 	local prompt = qg:FindFirstChildWhichIsA("ProximityPrompt", true)
@@ -1069,40 +1071,40 @@ local function intentarQuest(qg, spawn)
 		task.delay(0.15, function()
 			pcall(function() prompt:InputHoldEnd() end)
 		end)
-		task.wait(0.5)
+		task.wait(0.7)
 		local est = invokeCommF("CheckQuest")
 		if type(est) == "string" and est ~= "Start" then
 			Quest.estado = est
 			Quest.error = "quest por prompt"
-			return
+			return true
 		end
 		local b = buscarBotonAceptar()
 		if b then
 			clicEn(b)
-			task.wait(0.5)
+			task.wait(0.6)
 			est = invokeCommF("CheckQuest")
 			if type(est) == "string" then Quest.estado = est end
 			Quest.error = "quest por botón"
-			return
+			return true
 		end
 	end
 
 	local click = qg:FindFirstChildWhichIsA("ClickDetector", true)
 	if click and type(fireclickdetector) == "function" then
 		pcall(function() fireclickdetector(click) end)
-		task.wait(0.4)
+		task.wait(0.5)
 		local est = invokeCommF("CheckQuest")
 		if type(est) == "string" and est ~= "Start" then
 			Quest.estado = est
 			Quest.error = "quest por click"
-			return
+			return true
 		end
 	end
 
 	local base = qg.Name:gsub("%s*Quest%s*Giver%s*$", "")
 	if #base < 2 then
 		Quest.error = "NPC sin nombre de quest"
-		return
+		return true
 	end
 	local nivel = nivelDeQuestGiver(qg) or (spawn and spawn.level) or playerLevel()
 	local nombres = candidatosQuest(base)
@@ -1119,10 +1121,11 @@ local function intentarQuest(qg, spawn)
 		if not Quest.fallidos[normalizar(nombre)] then
 			invokeCommF("StartQuest", nombre, nivel)
 			Quest.error = "StartQuest " .. nombre
-			return
+			return true
 		end
 	end
 	Quest.error = "sin nombre válido"
+	return true
 end
 
 local function questTick()
@@ -1172,11 +1175,12 @@ local function questTick()
 		Quest.spawnKey = spawn.key
 		Quest.fallidos = {}
 		Quest.error = ""
+		Quest.fallos = 0
 	end
 
 	Farm.spawn = spawn
 
-	if Quest.estado ~= "Ready" then
+	if Quest.estado ~= "Ready" and ahora >= Quest.rendirseHasta then
 		local qg, dq = questGiverDeSpawn(spawn)
 		if qg then
 			local d = (qg.pos - hrp.Position).Magnitude
@@ -1185,9 +1189,21 @@ local function questTick()
 				status(string.format("Yendo al quest giver · %d m", math.floor(d)))
 				return
 			end
-			intentarQuest(qg.model, spawn)
-			status("Quest: " .. tostring(Quest.estado) .. " · " .. tostring(Quest.error))
-			return
+			if intentarQuest(qg.model, spawn) then
+				if Quest.estado == "Ready" then
+					status("Quest activa · farmeando")
+				else
+					Quest.fallos = Quest.fallos + 1
+					if Quest.fallos >= 4 then
+						Quest.rendirseHasta = ahora + 60
+						Quest.fallos = 0
+						status("Quest no disponible · farmeando mobs")
+					else
+						status(string.format("Quest: %s · %s", tostring(Quest.estado), tostring(Quest.error)))
+						return
+					end
+				end
+			end
 		end
 	end
 
@@ -1812,7 +1828,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v54"
+gui.Name = "KAB_v55"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1881,7 +1897,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.4"
+title.Text = "KAB HUB v5.5"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2391,6 +2407,8 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 			Quest.spawnKey = nil
 			Quest.fallidos = {}
 			Quest.error = ""
+			Quest.fallos = 0
+			Quest.rendirseHasta = 0
 			if State.autoMin then setMinimized(true) end
 			status("Farmeo activado")
 		else
@@ -2571,7 +2589,7 @@ addToggle(setPage, "Usar habilidades Z/X/C/V",
 	function(v) State.skills = v end)
 addHeader(setPage, "DIAGNÓSTICO")
 local diagLabel = Instance.new("TextLabel")
-diagLabel.Size = UDim2.new(1, 0, 0, 190)
+diagLabel.Size = UDim2.new(1, 0, 0, 230)
 diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 diagLabel.BorderSizePixel = 0
 diagLabel.Text = "midiendo..."
@@ -2682,14 +2700,24 @@ local function tick()
 
 	if now >= nextScan.diag then
 		nextScan.diag = now + 1
-		local _, hrp = getChar()
+		local textos = {}
+		for _, g in ipairs(PG:GetDescendants()) do
+			if g:IsA("TextButton") and g.Visible and g.AbsoluteSize.X > 4 and not g:IsDescendantOf(gui) then
+				local t = g.Text
+				if #t > 0 and #t < 18 then
+					table.insert(textos, t)
+					if #textos >= 4 then break end
+				end
+			end
+		end
 		diagLabel.Text = string.format(
-			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nRemotos: %s\nRango: %s\nVuelo: %s\nError: %s",
+			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nCommF: %s\nGUI: %s\nRemotos: %s\nVuelo: %s\nError: %s",
 			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, contarCofres(),
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
 			(Quest.estado ~= "" and Quest.estado or "-"),
+			CommF and "OK" or "FALTA",
+			(#textos > 0 and table.concat(textos, "|") or "-"),
 			(regAtk and regHit) and "OK" or "FALTAN",
-			Combat.enRango and "si" or "no",
 			Fly.on and "activo" or "off",
 			lastError
 		)
@@ -2741,4 +2769,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.4 cargado")
+status("KAB HUB v5.5 cargado")
