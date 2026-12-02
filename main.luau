@@ -1,4 +1,4 @@
---// KAB HUB v4.4 · Blox Fruits · archivo único
+--// KAB HUB v4.5 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -165,6 +165,7 @@ local function stopFly()
 	end
 	local c, hrp, hum = getChar()
 	if hrp then
+		hrp.Anchored = false
 		landHere()
 		hrp.AssemblyLinearVelocity = Vector3.zero
 	end
@@ -204,6 +205,18 @@ RunService.RenderStepped:Connect(function(dt)
 	local c, hrp = getChar()
 	if not hrp then return end
 
+	local enCofres = (State.mode == "chests")
+	if enCofres then
+		if not hrp.Anchored then
+			hrp.Anchored = true
+			for _, p in ipairs(c:GetDescendants()) do
+				if p:IsA("BasePart") then p.CanCollide = false end
+			end
+		end
+	elseif hrp.Anchored then
+		hrp.Anchored = false
+	end
+
 	if not Fly.bv or not Fly.bv.Parent then
 		crearHover(hrp)
 	end
@@ -218,7 +231,6 @@ RunService.RenderStepped:Connect(function(dt)
 	if not t then return end
 	local delta = t - Fly.pos
 	local dist = delta.Magnitude
-	local enCofres = (State.mode == "chests")
 	if dist < 0.6 then
 		Fly.pos = t
 		Fly.vel = Vector3.zero
@@ -249,7 +261,7 @@ RunService.RenderStepped:Connect(function(dt)
 	hrp.AssemblyAngularVelocity = Vector3.zero
 
 	if dist > 30 then
-		if (hrp.Position - Atasco.pos).Magnitude > 3 then
+		if (hrp.Position - Atasco.pos).Magnitude > 4 then
 			Atasco.pos = hrp.Position
 			Atasco.t = 0
 			Atasco.n = 0
@@ -810,7 +822,6 @@ local Cofre = {
 	mejorD = math.huge,
 	patrulla = nil,
 	patrullaAt = 0,
-	cercaAt = nil,
 }
 local Islas = { visitadas = {} }
 
@@ -932,7 +943,6 @@ local function chestTick()
 		if not cofreValido(Cofre.objetivo) then
 			Cofre.objetivo = nil
 			Cofre.intentos = 0
-			Cofre.cercaAt = nil
 		else
 			local dNow = (Cofre.objetivo.part.Position - hrp.Position).Magnitude
 			if dNow < Cofre.mejorD - 4 then
@@ -943,7 +953,6 @@ local function chestTick()
 				marcarHecho(Cofre.objetivo)
 				Cofre.objetivo = nil
 				Cofre.intentos = 0
-				Cofre.cercaAt = nil
 				status("Cofre inalcanzable · siguiente")
 				return
 			end
@@ -958,7 +967,6 @@ local function chestTick()
 			Cofre.mejorD = math.huge
 			Cofre.lock = ahora
 			Cofre.patrulla = nil
-			Cofre.cercaAt = nil
 		else
 			if not Cofre.patrulla
 				or ahora - Cofre.patrullaAt > 20
@@ -976,32 +984,20 @@ local function chestTick()
 	local pos = e.part.Position
 	local plano = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
 	local dFlat = plano.Magnitude
-	local d3 = (pos - hrp.Position).Magnitude
 
-	if dFlat > 60 then
-		Cofre.cercaAt = nil
+	if dFlat > 45 then
 		goTo(Vector3.new(pos.X, pos.Y + 130, pos.Z))
 		status(string.format("Cofre lejos · %d m", math.floor(dFlat)))
 		return
 	end
 
-	if d3 > 7 then
-		if not Cofre.cercaAt then Cofre.cercaAt = ahora end
-		if ahora - Cofre.cercaAt > 4 then
-			Cofre.cercaAt = nil
-			local destino = pos + Vector3.new(0, 3.5, 0)
-			Fly.pos = destino
-			Fly.vel = Vector3.zero
-			Fly.target = destino
-			hrp.CFrame = CFrame.lookAt(destino, destino + Fly.dir)
-		else
-			goTo(pos + Vector3.new(0, 3.5, 0))
-		end
-		status(string.format("Cofre · %d m", math.floor(d3)))
-		return
-	end
+	local destino = pos + Vector3.new(0, 3.5, 0)
+	Fly.pos = destino
+	Fly.vel = Vector3.zero
+	Fly.target = destino
+	hrp.CFrame = CFrame.lookAt(destino, destino + Fly.dir)
+	task.wait(0.12)
 
-	Cofre.cercaAt = nil
 	Cofre.intentos = Cofre.intentos + 1
 	local prompt = abrirCofre(e)
 	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
@@ -1280,7 +1276,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v44"
+gui.Name = "KAB_v45"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1329,7 +1325,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.4"
+title.Text = "KAB HUB v4.5"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2068,4 +2064,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.4 cargado")
+status("KAB HUB v4.5 cargado")
