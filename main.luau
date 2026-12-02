@@ -1,4 +1,4 @@
---// KAB HUB v4.1 · Blox Fruits · archivo único
+--// KAB HUB v4.2 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -376,17 +376,19 @@ local function registrarCofre(o)
 	if o:IsA("Folder") then return end
 	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
 	if o:IsDescendantOf(LP) then return end
-	local prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true)
-	local click = o:FindFirstChildWhichIsA("ClickDetector", true)
-	if not prompt and not click then return end
+	local n = string.lower(o.Name)
+	if string.find(n, "spawn", 1, true) or string.find(n, "point", 1, true)
+		or string.find(n, "marker", 1, true) or string.find(n, "trigger", 1, true) then
+		return
+	end
 	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
 	if not part then return end
 	Cofres.modelos[o] = {
 		model = o,
 		part = part,
 		pos = part.Position,
-		prompt = prompt,
-		click = click,
+		prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
+		click = o:FindFirstChildWhichIsA("ClickDetector", true),
 	}
 end
 
@@ -408,14 +410,14 @@ local function escanearCofresProfundo()
 		local nodo = table.remove(cola)
 		for _, o in ipairs(nodo:GetChildren()) do
 			cuenta = cuenta + 1
-			if cuenta % 800 == 0 then
+			if cuenta % 2000 == 0 then
 				task.wait()
 				if not running then return end
 			end
 			if (o:IsA("Model") or o:IsA("BasePart")) and esNombreCofre(o.Name) then
 				registrarCofre(o)
 			end
-			if not o:IsA("BasePart") then
+			if o:IsA("Folder") or o:IsA("Model") then
 				table.insert(cola, o)
 			end
 		end
@@ -772,6 +774,8 @@ local Cofre = {
 	lock = 0,
 	mejorD = math.huge,
 	ignorar = {},
+	patrulla = nil,
+	patrullaAt = 0,
 }
 local Islas = { visitadas = {} }
 
@@ -828,11 +832,12 @@ local function abrirCofre(e)
 		for _, p in ipairs(e.model:GetDescendants()) do
 			if p:IsA("BasePart") and p ~= e.part then
 				table.insert(partes, p)
-				if #partes >= 6 then break end
+				if #partes >= 8 then break end
 			end
 		end
 		for _, p in ipairs(partes) do
 			pcall(function() firetouchinterest(hrp, p, 0) end)
+			task.wait(0.03)
 			pcall(function() firetouchinterest(hrp, p, 1) end)
 		end
 	end
@@ -854,6 +859,19 @@ local function islaSiguienteCofre(hrp)
 		end
 	end
 	return mejor
+end
+
+local function elegirPatrulla(hrp)
+	local isl = islaSiguienteCofre(hrp)
+	if isl then
+		Islas.visitadas[isl.name] = os.clock()
+		local g = groundAt(isl.pos)
+		local y = isl.pos.Y
+		if g then y = g.Y end
+		return Vector3.new(isl.pos.X, y + State.altura, isl.pos.Z)
+	end
+	local a = math.random() * math.pi * 2
+	return hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(400, 900)
 end
 
 local function chestTick()
@@ -904,18 +922,16 @@ local function chestTick()
 			Cofre.intentos = 0
 			Cofre.mejorD = math.huge
 			Cofre.lock = ahora
+			Cofre.patrulla = nil
 		else
-			local isl = islaSiguienteCofre(hrp)
-			if isl then
-				Islas.visitadas[isl.name] = ahora
-				goToGround(isl.pos)
-				status("Sin cofres · yendo a " .. isl.name)
-			else
-				local a = math.random() * math.pi * 2
-				local p = hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(400, 900)
-				goToGround(p)
-				status("Sin cofres · explorando")
+			if not Cofre.patrulla
+				or ahora - Cofre.patrullaAt > 20
+				or (hrp.Position - Cofre.patrulla).Magnitude < 40 then
+				Cofre.patrulla = elegirPatrulla(hrp)
+				Cofre.patrullaAt = ahora
 			end
+			goTo(Cofre.patrulla)
+			status("Sin cofres · explorando")
 			return
 		end
 	end
@@ -1220,7 +1236,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v41"
+gui.Name = "KAB_v42"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1269,7 +1285,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.1"
+title.Text = "KAB HUB v4.2"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2008,4 +2024,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.1 cargado")
+status("KAB HUB v4.2 cargado")
