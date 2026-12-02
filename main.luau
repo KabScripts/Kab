@@ -1,4 +1,4 @@
---// KAB HUB v5.7 · Blox Fruits · archivo único
+--// KAB HUB v5.8 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -1126,28 +1126,67 @@ end
 local function promptCerca(pos, radio)
 	local npcs = WS:FindFirstChild("NPCs")
 	if not npcs then return nil end
-	local mejor, mejorD = nil, radio
+	local mejorQ, dQ = nil, radio
+	local mejor, dM = nil, 12
 	for _, m in ipairs(npcs:GetChildren()) do
 		if m:IsA("Model") then
 			local p = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
 			if p then
 				local d = (p.Position - pos).Magnitude
-				if d < mejorD then
-					local pr = m:FindFirstChildWhichIsA("ProximityPrompt", true)
-					if pr then
+				local pr = m:FindFirstChildWhichIsA("ProximityPrompt", true)
+				if pr then
+					if d < dQ then
 						local txt = string.lower(tostring(pr.ActionText or "") .. " "
 							.. tostring(pr.ObjectText or "") .. " " .. m.Name)
 						if string.find(txt, "quest", 1, true)
 							or string.find(txt, "misión", 1, true)
 							or string.find(txt, "mision", 1, true) then
-							mejor, mejorD = pr, d
+							mejorQ, dQ = pr, d
 						end
+					end
+					if d < dM then
+						mejor, dM = pr, d
 					end
 				end
 			end
 		end
 	end
-	return mejor
+	return mejorQ or mejor
+end
+
+local function esNuestroBoton(g)
+	local p = g
+	while p do
+		if p.Name == "KAB_v58" then return true end
+		p = p.Parent
+	end
+	return false
+end
+
+local function aceptarDialogo()
+	for _, g in ipairs(PG:GetDescendants()) do
+		if g:IsA("TextButton") and g.Visible and g.AbsoluteSize.X > 4 and not esNuestroBoton(g) then
+			local t = string.lower(tostring(g.Text or ""))
+			if string.find(t, "accept", 1, true) or string.find(t, "aceptar", 1, true)
+				or string.find(t, "start", 1, true) or string.find(t, "comenzar", 1, true)
+				or string.find(t, "begin", 1, true) or string.find(t, "take", 1, true)
+				or string.find(t, "tomar", 1, true) then
+				local p = g.AbsolutePosition + g.AbsoluteSize * 0.5
+				pcall(function()
+					local VU = game:GetService("VirtualUser")
+					VU:CaptureController()
+					VU:ClickButton1(Vector2.new(p.X, p.Y))
+				end)
+				pcall(function()
+					VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
+					task.wait(0.03)
+					VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
+				end)
+				return true
+			end
+		end
+	end
+	return false
 end
 
 local function mobCercano(pos, mobN, radio)
@@ -1222,27 +1261,37 @@ local function questTick()
 		end
 	end
 
-	if Quest.fase == "tomar" then
+	if Quest.fase == "tomar" or Quest.fase == "cobrar" then
 		local dq = (entry.q - hrp.Position).Magnitude
-		if dq > 20 then
+		if dq > 70 then
 			goToGround(entry.q)
-			Quest.estado = "yendo al NPC"
+			Quest.estado = (Quest.fase == "tomar") and "yendo al NPC" or "yendo a cobrar"
 			status(string.format("%s · al NPC · %d m", entry.mob, math.floor(dq)))
 			return
 		end
-		goTo(entry.q + Vector3.new(0, 6, 0))
+		goTo(entry.q + Vector3.new(0, 3, 0))
+		if dq > 14 then
+			Quest.estado = "acercándome"
+			status(string.format("%s · acercándome · %d m", entry.mob, math.floor(dq)))
+			return
+		end
+	end
+
+	if Quest.fase == "tomar" then
 		Quest.estado = "pidiendo misión"
 		if ahora - Quest.ultimoIntento >= 2.5 then
 			Quest.ultimoIntento = ahora
 			local pr = promptCerca(entry.q, 30)
 			if pr then
 				pcall(function() fireproximityprompt(pr) end)
-				task.wait(0.15)
 			end
 			invokeCommF("StartQuest", entry.name, entry.idx)
-			task.wait(0.35)
-			local act2 = trackerDatos()
-			if act2 then
+			task.wait(0.4)
+			if not trackerDatos() then
+				aceptarDialogo()
+				task.wait(0.4)
+			end
+			if trackerDatos() then
 				Quest.confirmada = entry
 				Quest.fase = "farmear"
 				Quest.fallos = 0
@@ -1254,7 +1303,7 @@ local function questTick()
 				Quest.error = string.format("%s #%d", entry.name, entry.idx)
 				status(string.format("Pidiendo %s #%d · intento %d", entry.name, entry.idx, Quest.fallos))
 				if Quest.fallos >= 3 then
-					Quest.rendirseHasta = ahora + 30
+					Quest.rendirseHasta = ahora + 20
 					Quest.fallos = 0
 				end
 			end
@@ -1263,14 +1312,6 @@ local function questTick()
 	end
 
 	if Quest.fase == "cobrar" then
-		local dq = (entry.q - hrp.Position).Magnitude
-		if dq > 20 then
-			goToGround(entry.q)
-			Quest.estado = "cobrando"
-			status(string.format("%s · a cobrar · %d m", entry.mob, math.floor(dq)))
-			return
-		end
-		goTo(entry.q + Vector3.new(0, 6, 0))
 		Quest.estado = "cobrando"
 		if ahora - Quest.ultimoCobro >= 3 then
 			Quest.ultimoCobro = ahora
@@ -1929,7 +1970,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v57"
+gui.Name = "KAB_v58"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1998,7 +2039,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.7"
+title.Text = "KAB HUB v5.8"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2809,20 +2850,12 @@ local function tick()
 
 	if now >= nextScan.diag then
 		nextScan.diag = now + 1
-		local textos = {}
-		for _, g in ipairs(PG:GetDescendants()) do
-			if g:IsA("TextButton") and g.Visible and g.AbsoluteSize.X > 4 and not g:IsDescendantOf(gui) then
-				local t = g.Text
-				if #t > 0 and #t < 18 then
-					table.insert(textos, t)
-					if #textos >= 4 then break end
-				end
-			end
-		end
 		local npcD = "-"
 		if Quest.entry then
 			local _, h = getChar()
-			if h then npcD = string.format("%d m", math.floor((Quest.entry.q - h.Position).Magnitude)) end
+			if h then
+				npcD = string.format("%d m", math.floor((Quest.entry.q - h.Position).Magnitude))
+			end
 		end
 		diagLabel.Text = string.format(
 			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nMisión: %s\nProgreso: %d/%d\nFase: %s\nNPC: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
@@ -2891,4 +2924,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.7 cargado")
+status("KAB HUB v5.8 cargado")
