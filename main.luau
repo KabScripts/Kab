@@ -1,4 +1,4 @@
---// KAB HUB v4.2 · Blox Fruits · archivo único
+--// KAB HUB v5.0 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -18,6 +18,10 @@ local CONFIG = {
 	AtaqueCada = 0.1, Habilidad = 0.6, Margen = 25,
 	RangoCofre = 7, RangoSpawn = 150, Altura = 45,
 	Grupo = 45, RadioAtaque = 22,
+	Aceleracion = 900,
+	EsperaSpawn = 30,
+	ToleranciaNivel = 3,
+	QuestCada = 1.5,
 }
 
 local COL = {
@@ -51,6 +55,10 @@ local function getChar()
 	local hum = c:FindFirstChildOfClass("Humanoid")
 	if not hrp or not hum or hum.Health <= 0 then return nil end
 	return c, hrp, hum
+end
+
+local function normalizar(s)
+	return (tostring(s or ""):lower():gsub("[^%a]", ""))
 end
 
 local function groundAt(pos)
@@ -91,6 +99,7 @@ local function levelOf(model)
 	if typeof(a) == "number" then return a end
 	return nil
 end
+
 --// ---------- vuelo ----------
 local Fly = {
 	on = false,
@@ -99,8 +108,10 @@ local Fly = {
 	target = nil,
 	dir = Vector3.new(0, 0, -1),
 	saved = 16,
-	bv = nil,
 	noclipConn = nil,
+	lastGround = nil,
+	lastGroundAt = 0,
+	lastGroundPos = nil,
 }
 
 local function aplicarNoclip(p)
@@ -121,18 +132,18 @@ local function mantenerNoclip(char)
 	Fly.noclipConn = char.DescendantAdded:Connect(aplicarNoclip)
 end
 
-local function crearHover(char)
-	local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-	if not torso then return end
-	if Fly.bv and Fly.bv.Parent == torso then return end
-	if Fly.bv then pcall(function() Fly.bv:Destroy() end) end
-	local bv = Instance.new("BodyVelocity")
-	bv.Name = "KAB_Hover"
-	bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-	bv.P = 1000
-	bv.Velocity = Vector3.zero
-	bv.Parent = torso
-	Fly.bv = bv
+local function groundAtCached(pos)
+	local ahora = os.clock()
+	if Fly.lastGroundPos and ahora - Fly.lastGroundAt < 1 then
+		local a = Vector3.new(pos.X, 0, pos.Z)
+		local b = Vector3.new(Fly.lastGroundPos.X, 0, Fly.lastGroundPos.Z)
+		if (a - b).Magnitude < 25 then
+			return Fly.lastGround
+		end
+	end
+	local g = groundAt(pos)
+	Fly.lastGround, Fly.lastGroundAt, Fly.lastGroundPos = g, ahora, pos
+	return g
 end
 
 local function startFly()
@@ -143,15 +154,23 @@ local function startFly()
 	Fly.pos = hrp.Position
 	Fly.vel = Vector3.zero
 	Fly.target = hrp.Position
-	Fly.dir = hrp.CFrame.LookVector
-	Fly.saved = hum.WalkSpeed > 0 and hum.WalkSpeed or 16
+	local look = hrp.CFrame.LookVector
+	Fly.dir = Vector3.new(look.X, 0, look.Z)
+	if Fly.dir.Magnitude < 0.01 then
+		Fly.dir = Vector3.new(0, 0, -1)
+	else
+		Fly.dir = Fly.dir.Unit
+	end
+	Fly.saved = (hum.WalkSpeed > 0 and hum.WalkSpeed) or 16
 	hum.WalkSpeed = 0
 	hum.AutoRotate = false
 	hum.PlatformStand = true
-	hrp.Anchored = false
 	hrp.CanCollide = false
+	hrp.Anchored = true
+	for _, p in ipairs(c:GetDescendants()) do
+		if p:IsA("BasePart") then p.CanCollide = false end
+	end
 	mantenerNoclip(c)
-	crearHover(c)
 end
 
 local function landHere()
@@ -159,8 +178,8 @@ local function landHere()
 	if not hrp then return end
 	local pos = hrp.Position
 	local g = groundAt(pos)
-	if g and (pos.Y - g.Y) <= 120 and (pos.Y - g.Y) >= -5 then
-		hrp.CFrame = CFrame.new(g + Vector3.new(0, 4, 0))
+	if g and (pos.Y - g.Y) <= 600 then
+		hrp.CFrame = CFrame.new(g + Vector3.new(0, 3.5, 0))
 	end
 end
 
@@ -169,10 +188,6 @@ local function stopFly()
 	Fly.on = false
 	Fly.target = nil
 	Fly.vel = Vector3.zero
-	if Fly.bv then
-		pcall(function() Fly.bv:Destroy() end)
-		Fly.bv = nil
-	end
 	if Fly.noclipConn then
 		pcall(function() Fly.noclipConn:Disconnect() end)
 		Fly.noclipConn = nil
@@ -180,7 +195,6 @@ local function stopFly()
 	local c, hrp, hum = getChar()
 	if hrp then
 		landHere()
-		hrp.AssemblyLinearVelocity = Vector3.zero
 	end
 	if c then
 		for _, p in ipairs(c:GetDescendants()) do
@@ -200,58 +214,69 @@ local function stopFly()
 		pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
 	end
 end
+
 local function goTo(pos)
 	if not Fly.on then startFly() end
 	Fly.target = pos
 end
 
 local function goToGround(pos)
-	local g = groundAt(pos)
+	local g = groundAtCached(pos)
 	local baseY = pos.Y
-	if g and math.abs(g.Y - pos.Y) < 120 then baseY = g.Y end
+	if g and math.abs(g.Y - pos.Y) < 200 then baseY = g.Y end
 	goTo(Vector3.new(pos.X, baseY + State.altura, pos.Z))
 end
 
-RunService.RenderStepped:Connect(function(dt)
+local flyConn = RunService.RenderStepped:Connect(function(dtBruto)
 	if not Fly.on then return end
 	local c, hrp = getChar()
 	if not hrp then return end
 
-	crearHover(c)
-	if Fly.bv and Fly.bv.Velocity ~= Vector3.zero then
-		Fly.bv.Velocity = Vector3.zero
-	end
-
-	local t = Fly.target
-	if not t then return end
-
+	local dt = math.clamp(dtBruto, 0.008, 0.05)
+	local t = Fly.target or Fly.pos
 	local delta = t - Fly.pos
 	local dist = delta.Magnitude
+	local speed = State.speed or 170
 
-	if dist < 0.5 then
-		Fly.pos = t
-	else
-		local maxStep = (State.speed or 170) * dt
-		local alpha = 1 - math.exp(-dt * 10)
-		local move = delta * alpha
-		if move.Magnitude > maxStep then
-			move = delta.Unit * maxStep
-		end
-		Fly.pos = Fly.pos + move
+	local desVel = Vector3.zero
+	if dist > 0.8 then
+		local frenado = math.clamp(dist / 45, 0.12, 1)
+		desVel = delta.Unit * (speed * frenado)
 	end
 
-	local flat = Vector3.new(delta.X, 0, delta.Z)
-	if flat.Magnitude > 3 then
-		local want = flat.Unit
-		local a = 1 - math.exp(-dt * 7)
-		Fly.dir = Fly.dir:Lerp(want, a)
-		if Fly.dir.Magnitude > 0.001 then
-			Fly.dir = Fly.dir.Unit
+	local diff = desVel - Fly.vel
+	local maxDelta = CONFIG.Aceleracion * dt
+	if diff.Magnitude > maxDelta then
+		diff = diff.Unit * maxDelta
+	end
+	Fly.vel = Fly.vel + diff
+	if Fly.vel.Magnitude > CONFIG.FlyMax then
+		Fly.vel = Fly.vel.Unit * CONFIG.FlyMax
+	end
+
+	if dist > 0.01 then
+		local antes = dist
+		Fly.pos = Fly.pos + Fly.vel * dt
+		if (t - Fly.pos).Magnitude > antes then
+			Fly.pos = t
+			Fly.vel = Vector3.zero
 		end
+	else
+		Fly.pos = t
+		Fly.vel = Vector3.zero
+	end
+
+	local plano = Vector3.new(Fly.vel.X, 0, Fly.vel.Z)
+	if plano.Magnitude > 2 then
+		local want = plano.Unit
+		local a = 1 - math.exp(-dt * 9)
+		Fly.dir = Fly.dir:Lerp(want, a)
+		if Fly.dir.Magnitude > 0.001 then Fly.dir = Fly.dir.Unit end
 	end
 
 	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 end)
+
 --// ---------- escaneo ----------
 local function esJefe(m)
 	if nombresJefe[m.Name] then return true end
@@ -337,8 +362,10 @@ local function refreshSpawns()
 	end
 	Scan.spawns = out
 end
+
 local looted = setmetatable({}, { __mode = "k" })
 local lootedPos = {}
+local LOOT_TTL = 120
 local CHEST_WORDS = { "chest", "cofre", "crate", "treasure" }
 
 local function clavePos(pos)
@@ -426,9 +453,13 @@ local function refreshChests()
 		Scan.chests = out
 	end
 end
+
 local function cofreYaAbierto(model, pos)
 	if model and looted[model] then return true end
-	if pos and lootedPos[clavePos(pos)] then return true end
+	if pos then
+		local t = lootedPos[clavePos(pos)]
+		if t and os.clock() - t < LOOT_TTL then return true end
+	end
 	return false
 end
 
@@ -530,6 +561,7 @@ local function refreshIslands()
 	end
 	Scan.islands = out
 end
+
 --// ---------- combate ----------
 local Combat = { lastAtk = 0, lastSkill = 0, idx = 0, enRango = false, equipAt = 0 }
 
@@ -605,10 +637,10 @@ local function skill()
 	end)
 end
 
-local function nearestEnemy(pos, maxDist)
+local function nearestEnemy(pos, maxDist, filtro)
 	local best, bestD = nil, maxDist or math.huge
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 then
+		if e.hrp.Parent and e.hum.Health > 0 and (not filtro or filtro(e)) then
 			local d = (e.hrp.Position - pos).Magnitude
 			if d < bestD then
 				best, bestD = e, d
@@ -664,18 +696,196 @@ local function engage(e, solo)
 		skill()
 	end
 end
+
+--// ---------- quests ----------
+local Quest = {
+	on = false,
+	estado = "",
+	pendiente = nil,
+	mob = nil,
+	nivelQuest = 0,
+	ultimo = 0,
+	ultimoReward = 0,
+	fallidos = {},
+	recompensas = 0,
+	error = "",
+}
+
+local CommF
+do
+	local Remotes = RS:FindFirstChild("Remotes")
+	CommF = Remotes and Remotes:FindFirstChild("CommF_")
+end
+
+local function invokeCommF(...)
+	if not CommF then return nil end
+	local ok, res = pcall(function() return CommF:InvokeServer(...) end)
+	if ok then return res end
+	return nil
+end
+
+-- Tabla de quests. Si alguna falla en tu nivel, usa el campo manual de la pestaña Quests.
+local QUESTS = {
+	{ 1,    "Bandits",              "Bandit" },
+	{ 10,   "Desert Bandits",       "Desert Bandit" },
+	{ 20,   "Jungle Pirates",       "Jungle Pirate" },
+	{ 30,   "Pirates",              "Pirate" },
+	{ 40,   "Marines",              "Marine" },
+	{ 60,   "Brutes",               "Brute" },
+	{ 75,   "Desert Officers",      "Desert Officer" },
+	{ 90,   "Snow Bandits",         "Snow Bandit" },
+	{ 100,  "Snow Marines",         "Snow Marine" },
+	{ 120,  "Marine Captains",      "Marine Captain" },
+	{ 130,  "Fishman",              "Fishman" },
+	{ 150,  "Sky Bandits",          "Sky Bandit" },
+	{ 175,  "Dark Masters",         "Dark Master" },
+	{ 190,  "Prisoners",            "Prisoner" },
+	{ 210,  "Dangerous Prisoners",  "Dangerous Prisoner" },
+	{ 240,  "Toga Warriors",        "Toga Warrior" },
+	{ 260,  "Gladiators",           "Gladiator" },
+	{ 275,  "Military Soldiers",    "Military Soldier" },
+	{ 300,  "Military Spies",       "Military Spy" },
+	{ 325,  "Galley Pirates",       "Galley Pirate" },
+	{ 350,  "Galley Captains",      "Galley Captain" },
+	{ 375,  "Raiders",              "Raider" },
+	{ 400,  "Mercenaries",          "Mercenary" },
+	{ 425,  "Frog Fishman",         "Frog Fishman" },
+	{ 450,  "Arctic Warriors",      "Arctic Warrior" },
+	{ 475,  "Snow Troopers",        "Snow Trooper" },
+	{ 500,  "Winter Warriors",      "Winter Warrior" },
+	{ 525,  "Lab Subordinates",     "Lab Subordinate" },
+	{ 550,  "Horned Warriors",      "Horned Warrior" },
+	{ 700,  "Raiders",              "Raider" },
+	{ 725,  "Mercenaries",          "Mercenary" },
+	{ 750,  "Frog Fishman",         "Frog Fishman" },
+	{ 775,  "Arctic Warriors",      "Arctic Warrior" },
+	{ 800,  "Snow Troopers",        "Snow Trooper" },
+	{ 825,  "Winter Warriors",      "Winter Warrior" },
+	{ 850,  "Lab Subordinates",     "Lab Subordinate" },
+	{ 875,  "Horned Warriors",      "Horned Warrior" },
+	{ 1500, "Pirate Millionaire",   "Pirate Millionaire" },
+}
+
+local function questCandidatos(nombre)
+	local out, vistos = {}, {}
+	local function push(n)
+		if n and #n > 1 and not vistos[n] then
+			vistos[n] = true
+			table.insert(out, n)
+		end
+	end
+	push(nombre)
+	if nombre:sub(-1) == "s" then push(nombre:sub(1, -2)) end
+	push(nombre .. "s")
+	if nombre:sub(-1) == "y" then push(nombre:sub(1, -2) .. "ies") end
+	return out
+end
+
+local function questDeNivel(nivel)
+	local mejor = nil
+	for _, q in ipairs(QUESTS) do
+		if q[1] <= nivel and (not mejor or q[1] > mejor[1]) then
+			mejor = q
+		end
+	end
+	return mejor
+end
+
+local function questTick()
+	if not Quest.on then return end
+	local ahora = os.clock()
+	if ahora - Quest.ultimo < CONFIG.QuestCada then return end
+	Quest.ultimo = ahora
+
+	local estado = invokeCommF("CheckQuest")
+	if type(estado) ~= "string" then
+		Quest.error = "CommF_ no responde"
+		return
+	end
+	Quest.estado = estado
+
+	if Quest.pendiente then
+		if estado == "Ready" then
+			Quest.mob = Quest.pendiente.mob
+			Quest.nivelQuest = Quest.pendiente.nivel
+			Quest.pendiente = nil
+			Quest.error = ""
+			status("Quest activa: " .. tostring(Quest.mob))
+		elseif estado == "Start" then
+			local nombre = Quest.pendiente.nombre
+			Quest.fallidos[normalizar(nombre)] = true
+			Quest.pendiente = nil
+			Quest.error = "rechazada: " .. nombre
+		end
+	end
+
+	if estado == "Reward" then
+		if ahora - Quest.ultimoReward > 1.2 then
+			Quest.ultimoReward = ahora
+			invokeCommF("Reward")
+			Quest.recompensas = Quest.recompensas + 1
+			status("Recompensa cobrada · total " .. Quest.recompensas)
+		end
+		return
+	end
+
+	if estado == "Ready" then return end
+
+	if Quest.pendiente then return end
+
+	local q = questDeNivel(playerLevel())
+	if not q then
+		Quest.error = "sin quest para nivel " .. tostring(playerLevel())
+		return
+	end
+
+	for _, nombre in ipairs(questCandidatos(q[2])) do
+		if not Quest.fallidos[normalizar(nombre)] then
+			local res = invokeCommF("StartQuest", nombre, q[1])
+			if res ~= nil then
+				Quest.pendiente = { nombre = nombre, nivel = q[1], mob = q[3] }
+				Quest.error = ""
+				return
+			end
+			Quest.fallidos[normalizar(nombre)] = true
+		end
+	end
+	Quest.error = "no se pudo iniciar quest nivel " .. tostring(q[1])
+end
+
 --// ---------- módulos ----------
 local spawnSkip = {}
 local Farm = { spawn = nil, enemy = nil, arrived = nil }
 
+local function mismoSpawn(e, spawn)
+	if not spawn then return true end
+	if not e.name or not spawn.name then return false end
+	local a = normalizar(e.name)
+	local b = normalizar(spawn.name)
+	if a ~= b and not a:find(b, 1, true) and not b:find(a, 1, true) then
+		return false
+	end
+	if e.level and spawn.level and math.abs(e.level - spawn.level) > CONFIG.ToleranciaNivel then
+		return false
+	end
+	return true
+end
+
+local function spawnCoincide(s, mob)
+	if not mob then return true end
+	local ns = normalizar(s.name)
+	local nm = normalizar(mob)
+	return ns == nm or ns:find(nm, 1, true) == 1
+end
+
 local function pickSpawn()
 	local lvl = playerLevel()
 	local _, hrp = getChar()
-	local now = os.clock()
+	local ahora = os.clock()
 	local best, bestScore = nil, nil
 	for _, s in ipairs(Scan.spawns) do
 		local skip = spawnSkip[s.key]
-		if s.level <= lvl + CONFIG.Margen and not s.boss and (not skip or now > skip) then
+		if s.level <= lvl + CONFIG.Margen and not s.boss and (not skip or ahora > skip) then
 			local d = hrp and (s.pos - hrp.Position).Magnitude or 0
 			local score = s.level * 100000 - d
 			if not bestScore or score > bestScore then
@@ -684,6 +894,20 @@ local function pickSpawn()
 		end
 	end
 	return best
+end
+
+local function pickQuestSpawn()
+	local _, hrp = getChar()
+	local mejor, mejorD = nil, math.huge
+	for _, s in ipairs(Scan.spawns) do
+		if not s.boss and spawnCoincide(s, Quest.mob) then
+			local d = hrp and (s.pos - hrp.Position).Magnitude or 0
+			if d < mejorD then
+				mejor, mejorD = s, d
+			end
+		end
+	end
+	return mejor
 end
 
 local function siguienteIsla(hrp)
@@ -733,6 +957,18 @@ local function farmTick()
 		Combat.enRango = false
 	end
 
+	if Farm.enemy and Farm.spawn and not mismoSpawn(Farm.enemy, Farm.spawn) then
+		Farm.enemy = nil
+		Combat.enRango = false
+	end
+
+	if Quest.on and Quest.mob and Farm.spawn and not spawnCoincide(Farm.spawn, Quest.mob) then
+		Farm.spawn = nil
+		Farm.arrived = nil
+		Farm.enemy = nil
+		Combat.enRango = false
+	end
+
 	local spawn = nil
 	if Farm.spawn then
 		for _, s in ipairs(Scan.spawns) do
@@ -743,7 +979,7 @@ local function farmTick()
 		end
 	end
 	if not spawn then
-		spawn = pickSpawn()
+		spawn = (Quest.on and pickQuestSpawn()) or pickSpawn()
 		if not spawn then
 			status("Sin spawns válidos · revisa Diagnóstico")
 			return
@@ -755,48 +991,58 @@ local function farmTick()
 	end
 
 	if not Farm.enemy then
-		Farm.enemy = nearestEnemy(hrp.Position, 120) or nearestEnemy(spawn.pos, CONFIG.RangoSpawn)
+		local filtro = function(e) return mismoSpawn(e, spawn) end
+		Farm.enemy = nearestEnemy(hrp.Position, CONFIG.RangoSpawn, filtro)
+			or nearestEnemy(spawn.pos, CONFIG.RangoSpawn, filtro)
 	end
 
 	if Farm.enemy then
 		Farm.arrived = nil
 		engage(Farm.enemy)
-		status(string.format("%s · HP %d", Farm.enemy.name, math.floor(Farm.enemy.hum.Health)))
+		status(string.format("%s [%s] · HP %d", Farm.enemy.name,
+			tostring(Farm.enemy.level or "?"), math.floor(Farm.enemy.hum.Health)))
 		return
 	end
 
 	local dSpawn = (spawn.pos - hrp.Position).Magnitude
 	if dSpawn < 110 then
 		if not Farm.arrived then Farm.arrived = os.clock() end
-		if os.clock() - Farm.arrived > 10 then
-			spawnSkip[spawn.key] = os.clock() + 30
+		if os.clock() - Farm.arrived > CONFIG.EsperaSpawn then
+			spawnSkip[spawn.key] = os.clock() + 45
 			Farm.spawn = nil
 			Farm.arrived = nil
-			status("Sin mobs en " .. spawn.name .. " · probando otro")
+			status("Sin mobs en " .. spawn.name .. " · cambiando")
 			return
 		end
 		goTo(spawn.pos + Vector3.new(0, 12, 0))
-		status(string.format("Esperando mobs en %s · %d m", spawn.name, math.floor(dSpawn)))
+		status(string.format("Esperando %s [%s] · %ds", spawn.name, tostring(spawn.level),
+			math.floor(CONFIG.EsperaSpawn - (os.clock() - Farm.arrived))))
 	else
 		Farm.arrived = nil
 		goToGround(spawn.pos)
 		status(string.format("Yendo a %s [%d] · %d m", spawn.name, spawn.level, math.floor(dSpawn)))
 	end
 end
+
 --// ---------- cofres ----------
-local Cofre = { objetivo = nil, intentos = 0, lock = 0 }
+local Cofre = { objetivo = nil, intentos = 0, lock = 0, ignorar = {} }
 
 local function cofreValido(ch)
 	if not ch or not ch.model or not ch.model.Parent then return false end
 	if not ch.part or not ch.part.Parent then return false end
 	if cofreYaAbierto(ch.model, ch.pos) then return false end
+	if ch.pos then
+		local k = clavePos(ch.pos)
+		local hasta = Cofre.ignorar[k]
+		if hasta and os.clock() < hasta then return false end
+	end
 	return true
 end
 
 local function marcarAbierto(ch)
 	if not ch then return end
 	if ch.model then looted[ch.model] = true end
-	if ch.pos then lootedPos[clavePos(ch.pos)] = true end
+	if ch.pos then lootedPos[clavePos(ch.pos)] = os.clock() end
 end
 
 local Islas = { visitadas = {} }
@@ -859,7 +1105,7 @@ local function abrirCofre(ch)
 end
 
 local function buscarCofre(hrp)
-	local near = nearbyChest(120)
+	local near = nearbyChest(70)
 	if cofreValido(near) then return near end
 	local best, bestD = nil, math.huge
 	for _, ch in ipairs(Scan.chests) do
@@ -949,12 +1195,18 @@ local function chestTick()
 	local abierto = false
 	if not ch.model.Parent then abierto = true end
 	if prompt and prompt.Enabled == false then abierto = true end
-	if Cofre.intentos >= 3 then abierto = true end
 
 	if abierto then
 		marcarAbierto(ch)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
+	elseif Cofre.intentos >= 4 then
+		local k = clavePos(ch.pos)
+		Cofre.ignorar[k] = os.clock() + 30
+		Cofre.objetivo = nil
+		Cofre.intentos = 0
+		Cofre.lock = 0
+		status("Cofre sin respuesta · siguiente")
 	end
 end
 
@@ -973,6 +1225,7 @@ local function travelTick()
 		status("Llegada")
 	end
 end
+
 --// ---------- jefes ----------
 local Boss = { spawn = nil, enemy = nil, arrived = nil, lock = 0 }
 
@@ -1088,6 +1341,7 @@ local function bossTick()
 		status(string.format("Yendo al jefe %s · %d m", spawn.name, math.floor(dSpawn)))
 	end
 end
+
 --// ---------- ESP ----------
 local espFolder = nil
 local espLabels = {}
@@ -1213,7 +1467,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v4"
+gui.Name = "KAB_v5"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1262,7 +1516,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.2"
+title.Text = "KAB HUB v5.0"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1478,6 +1732,7 @@ local function addToggle(parent, t, desc, callback)
 	btn.MouseButton1Click:Connect(function() api.Set(not api.Value) end)
 	return api
 end
+
 local function addDropdown(parent, placeholder, openH)
 	local box = Instance.new("Frame")
 	box.Size = UDim2.new(1, 0, 0, 36)
@@ -1639,6 +1894,35 @@ local function addSegment(parent, t, options, callback)
 	end
 	return apply
 end
+
+local function addTextBox(parent, placeholder, callback)
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(1, 0, 0, 36)
+	box.BackgroundColor3 = COL.card
+	box.BorderSizePixel = 0
+	box.Parent = parent
+	corner(box, 8)
+	stroke(box, COL.stroke, 1, 0.45)
+
+	local tb = Instance.new("TextBox")
+	tb.Size = UDim2.new(1, -24, 1, 0)
+	tb.Position = UDim2.fromOffset(12, 0)
+	tb.BackgroundTransparency = 1
+	tb.PlaceholderText = placeholder
+	tb.Text = ""
+	tb.TextColor3 = COL.text
+	tb.PlaceholderColor3 = COL.dim
+	tb.Font = Enum.Font.GothamMedium
+	tb.TextSize = 12
+	tb.TextXAlignment = Enum.TextXAlignment.Left
+	tb.ClearTextOnFocus = false
+	tb.Parent = box
+	tb.FocusLost:Connect(function()
+		if callback then pcall(callback, tb.Text) end
+	end)
+	return tb
+end
+
 --// ---------- pestañas ----------
 local farmPage = addTab("Farmeo")
 addHeader(farmPage, "ARMA")
@@ -1648,10 +1932,15 @@ weaponDrop.OnSelect = function(_, text)
 	ensureWeapon()
 end
 addHeader(farmPage, "FARMEO")
-local farmToggle = addToggle(farmPage, "Farmeo automático",
-	"Mata mobs de tu nivel y agrupa a todos los de la zona.",
+
+local farmToggle, questToggle
+
+farmToggle = addToggle(farmPage, "Farmeo por nivel",
+	"Mata mobs de tu nivel y se queda en el mismo spawn.",
 	function(v)
 		if v then
+			if questToggle then questToggle.Set(false, true) end
+			Quest.on = false
 			State.mode = "farm"
 			startFly()
 			if State.autoMin then setMinimized(true) end
@@ -1698,6 +1987,72 @@ infoJefes.TextWrapped = true
 infoJefes.TextXAlignment = Enum.TextXAlignment.Left
 infoJefes.Parent = farmPage
 corner(infoJefes, 6)
+
+--// ---------- pestaña quests ----------
+local questPage = addTab("Quests")
+addHeader(questPage, "QUESTS AUTOMÁTICAS")
+
+questToggle = addToggle(questPage, "Quests automáticas",
+	"Cobra, inicia y completa la quest de tu nivel. Verifica el nombre solo.",
+	function(v)
+		if v then
+			if farmToggle then farmToggle.Set(false, true) end
+			State.mode = "farm"
+			Quest.on = true
+			startFly()
+			refreshSpawns()
+			pcall(refreshEnemies)
+			if State.autoMin then setMinimized(true) end
+			status("Quests activadas")
+		else
+			Quest.on = false
+			Quest.pendiente = nil
+			if State.mode == "farm" then State.mode = nil end
+			Combat.enRango = false
+			status("Quests apagadas")
+		end
+	end)
+
+addHeader(questPage, "ESTADO")
+local questLabel = Instance.new("TextLabel")
+questLabel.Size = UDim2.new(1, 0, 0, 118)
+questLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+questLabel.BorderSizePixel = 0
+questLabel.Text = "Estado: -\nQuest: -\nNivel: -\nRecompensas: 0\nError: -"
+questLabel.TextColor3 = COL.dim
+questLabel.Font = Enum.Font.Code
+questLabel.TextSize = 10
+questLabel.TextWrapped = true
+questLabel.TextXAlignment = Enum.TextXAlignment.Left
+questLabel.TextYAlignment = Enum.TextYAlignment.Top
+questLabel.Parent = questPage
+corner(questLabel, 6)
+
+addHeader(questPage, "QUEST MANUAL")
+addTextBox(questPage, "Nombre, nivel  (ej: Bandits, 1)", function(texto)
+	local nombre, nivel = tostring(texto):match("^(.-)%s*,%s*(%d+)%s*$")
+	if not nombre or #nombre < 2 then
+		status("Formato: Nombre, nivel")
+		return
+	end
+	nivel = tonumber(nivel)
+	Quest.fallidos[normalizar(nombre)] = nil
+	Quest.pendiente = { nombre = nombre, nivel = nivel, mob = nombre }
+	invokeCommF("StartQuest", nombre, nivel)
+	status(string.format("Probando %s · nivel %d", nombre, nivel))
+end)
+local infoQuest = Instance.new("TextLabel")
+infoQuest.Size = UDim2.new(1, 0, 0, 46)
+infoQuest.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+infoQuest.BorderSizePixel = 0
+infoQuest.Text = "Si la quest automática falla, escribe aquí el nombre exacto y su nivel. El panel te dice si el servidor la aceptó."
+infoQuest.TextColor3 = COL.dim
+infoQuest.Font = Enum.Font.Gotham
+infoQuest.TextSize = 10
+infoQuest.TextWrapped = true
+infoQuest.TextXAlignment = Enum.TextXAlignment.Left
+infoQuest.Parent = questPage
+corner(infoQuest, 6)
 
 local chestPage = addTab("Cofres")
 addHeader(chestPage, "COFRES")
@@ -1793,7 +2148,7 @@ addToggle(setPage, "Usar habilidades Z/X/C/V",
 	function(v) State.skills = v end)
 addHeader(setPage, "DIAGNÓSTICO")
 local diagLabel = Instance.new("TextLabel")
-diagLabel.Size = UDim2.new(1, 0, 0, 190)
+diagLabel.Size = UDim2.new(1, 0, 0, 230)
 diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 diagLabel.BorderSizePixel = 0
 diagLabel.Text = "midiendo..."
@@ -1915,6 +2270,17 @@ local function tick()
 	end
 	if State.esp or State.espIslas then pcall(updateESP) end
 
+	if Quest.on then
+		pcall(questTick)
+		if questLabel and questLabel.Parent then
+			questLabel.Text = string.format(
+				"Estado: %s\nQuest: %s\nNivel: %s\nRecompensas: %d\nError: %s",
+				tostring(Quest.estado), tostring(Quest.mob or (Quest.pendiente and Quest.pendiente.nombre) or "-"),
+				tostring(Quest.nivelQuest > 0 and Quest.nivelQuest or (Quest.pendiente and Quest.pendiente.nivel) or "-"),
+				Quest.recompensas, Quest.error)
+		end
+	end
+
 	if State.mode == "farm" then
 		pcall(farmTick)
 	elseif State.mode == "boss" then
@@ -1932,10 +2298,11 @@ local function tick()
 		nextScan.diag = now + 1
 		local _, hrp = getChar()
 		diagLabel.Text = string.format(
-			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nRemotos: %s\nRango: %s\nVuelo: %s\nError: %s",
+			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nRemotos: %s\nQuest: %s\nRango: %s\nVuelo: %s\nError: %s",
 			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, #Scan.chests,
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
 			(regAtk and regHit) and "OK" or "FALTAN",
+			(Quest.estado ~= "" and Quest.estado or "-") .. (Quest.on and " (on)" or ""),
 			Combat.enRango and "si" or "no",
 			Fly.on and "activo" or "off",
 			lastError
@@ -1958,10 +2325,7 @@ LP.CharacterAdded:Connect(function()
 	task.wait(1.2)
 	Fly.on = false
 	Fly.target = nil
-	if Fly.bv then
-		pcall(function() Fly.bv:Destroy() end)
-		Fly.bv = nil
-	end
+	Fly.vel = Vector3.zero
 	if Fly.noclipConn then
 		pcall(function() Fly.noclipConn:Disconnect() end)
 		Fly.noclipConn = nil
@@ -1989,10 +2353,11 @@ minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 
 getgenv().KAB_Unload = function()
 	running = false
+	pcall(function() flyConn:Disconnect() end)
 	pcall(stopFly)
 	pcall(clearESP)
 	if gui and gui.Parent then gui:Destroy() end
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.2 cargado")
+status("KAB HUB v5.0 cargado")
