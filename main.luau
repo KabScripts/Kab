@@ -1,4 +1,4 @@
---// KAB HUB v4.1 · Blox Fruits · archivo único
+--// KAB HUB v4.2 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -92,31 +92,47 @@ local function levelOf(model)
 	return nil
 end
 --// ---------- vuelo ----------
-local Fly = { on = false, pos = Vector3.zero, vel = Vector3.zero, target = nil,
-	dir = Vector3.new(0, 0, -1), saved = 16, bv = nil }
-local Atasco = { pos = Vector3.zero, t = 0 }
-local noclipAt = 0
+local Fly = {
+	on = false,
+	pos = Vector3.zero,
+	vel = Vector3.zero,
+	target = nil,
+	dir = Vector3.new(0, 0, -1),
+	saved = 16,
+	bv = nil,
+	noclipConn = nil,
+}
 
-local function aplicarNoclip()
-	local c = LP.Character
-	if not c then return end
-	for _, p in ipairs(c:GetDescendants()) do
-		if p:IsA("BasePart") then
-			p.CanCollide = false
-		end
+local function aplicarNoclip(p)
+	if p:IsA("BasePart") then
+		p.CanCollide = false
 	end
 end
 
-local function crearHover(hrp)
+local function mantenerNoclip(char)
+	if Fly.noclipConn then
+		pcall(function() Fly.noclipConn:Disconnect() end)
+		Fly.noclipConn = nil
+	end
+	if not char then return end
+	for _, p in ipairs(char:GetDescendants()) do
+		aplicarNoclip(p)
+	end
+	Fly.noclipConn = char.DescendantAdded:Connect(aplicarNoclip)
+end
+
+local function crearHover(char)
+	local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+	if not torso then return end
+	if Fly.bv and Fly.bv.Parent == torso then return end
 	if Fly.bv then pcall(function() Fly.bv:Destroy() end) end
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = "KAB_Hover"
 	bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
 	bv.P = 1000
 	bv.Velocity = Vector3.zero
-	bv.Parent = hrp
+	bv.Parent = torso
 	Fly.bv = bv
-	return bv
 end
 
 local function startFly()
@@ -126,20 +142,16 @@ local function startFly()
 	Fly.on = true
 	Fly.pos = hrp.Position
 	Fly.vel = Vector3.zero
-	Fly.target = hrp.Position + Vector3.new(0, 10, 0)
+	Fly.target = hrp.Position
 	Fly.dir = hrp.CFrame.LookVector
 	Fly.saved = hum.WalkSpeed > 0 and hum.WalkSpeed or 16
-	Atasco.pos = hrp.Position
-	Atasco.t = 0
 	hum.WalkSpeed = 0
 	hum.AutoRotate = false
-	aplicarNoclip()
+	hum.PlatformStand = true
 	hrp.Anchored = false
 	hrp.CanCollide = false
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	crearHover(hrp)
-	noclipAt = os.clock()
+	mantenerNoclip(c)
+	crearHover(c)
 end
 
 local function landHere()
@@ -160,6 +172,10 @@ local function stopFly()
 	if Fly.bv then
 		pcall(function() Fly.bv:Destroy() end)
 		Fly.bv = nil
+	end
+	if Fly.noclipConn then
+		pcall(function() Fly.noclipConn:Disconnect() end)
+		Fly.noclipConn = nil
 	end
 	local c, hrp, hum = getChar()
 	if hrp then
@@ -184,7 +200,6 @@ local function stopFly()
 		pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
 	end
 end
-
 local function goTo(pos)
 	if not Fly.on then startFly() end
 	Fly.target = pos
@@ -196,65 +211,46 @@ local function goToGround(pos)
 	if g and math.abs(g.Y - pos.Y) < 120 then baseY = g.Y end
 	goTo(Vector3.new(pos.X, baseY + State.altura, pos.Z))
 end
+
 RunService.RenderStepped:Connect(function(dt)
 	if not Fly.on then return end
 	local c, hrp = getChar()
 	if not hrp then return end
 
-	if not Fly.bv or not Fly.bv.Parent then
-		crearHover(hrp)
-	end
-	Fly.bv.Velocity = Vector3.zero
-
-	if os.clock() >= noclipAt then
-		noclipAt = os.clock() + 0.4
-		aplicarNoclip()
+	crearHover(c)
+	if Fly.bv and Fly.bv.Velocity ~= Vector3.zero then
+		Fly.bv.Velocity = Vector3.zero
 	end
 
 	local t = Fly.target
 	if not t then return end
+
 	local delta = t - Fly.pos
 	local dist = delta.Magnitude
-	if dist < 0.6 then
-		Fly.pos = t
-		Fly.vel = Vector3.zero
-	else
-		local speed = math.min(dist * 2.2, State.speed)
-		local want = delta.Unit * speed
-		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 7, 0, 1))
-		Fly.pos = Fly.pos + Fly.vel * dt
-	end
-	if (hrp.Position - Fly.pos).Magnitude > 140 then
-		Fly.pos = hrp.Position
-		Fly.vel = Vector3.zero
-	end
-	local flat = Vector3.new(delta.X, 0, delta.Z)
-	if flat.Magnitude > 6 then
-		local wantDir = flat.Unit
-		if Fly.dir:Dot(wantDir) < 0.985 then
-			Fly.dir = Fly.dir:Lerp(wantDir, math.clamp(dt * 1.2, 0, 1))
-			if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
-		end
-	end
-	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
 
-	if dist > 25 then
-		if (hrp.Position - Atasco.pos).Magnitude > 2 then
-			Atasco.pos = hrp.Position
-			Atasco.t = 0
-		else
-			Atasco.t = Atasco.t + dt
-			if Atasco.t > 1 then
-				Atasco.t = 0
-				Fly.pos = Fly.pos + Vector3.new(0, 30, 0)
-			end
-		end
+	if dist < 0.5 then
+		Fly.pos = t
 	else
-		Atasco.pos = hrp.Position
-		Atasco.t = 0
+		local maxStep = (State.speed or 170) * dt
+		local alpha = 1 - math.exp(-dt * 10)
+		local move = delta * alpha
+		if move.Magnitude > maxStep then
+			move = delta.Unit * maxStep
+		end
+		Fly.pos = Fly.pos + move
 	end
+
+	local flat = Vector3.new(delta.X, 0, delta.Z)
+	if flat.Magnitude > 3 then
+		local want = flat.Unit
+		local a = 1 - math.exp(-dt * 7)
+		Fly.dir = Fly.dir:Lerp(want, a)
+		if Fly.dir.Magnitude > 0.001 then
+			Fly.dir = Fly.dir.Unit
+		end
+	end
+
+	hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 end)
 --// ---------- escaneo ----------
 local function esJefe(m)
@@ -1092,7 +1088,6 @@ local function bossTick()
 		status(string.format("Yendo al jefe %s · %d m", spawn.name, math.floor(dSpawn)))
 	end
 end
-
 --// ---------- ESP ----------
 local espFolder = nil
 local espLabels = {}
@@ -1215,6 +1210,7 @@ local function clearESP()
 	if espFolder and espFolder.Parent then espFolder:Destroy() end
 	espFolder = nil
 end
+
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
 gui.Name = "KAB_v4"
@@ -1266,7 +1262,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.1"
+title.Text = "KAB HUB v4.2"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1748,7 +1744,8 @@ islandDrop.OnSelect = function(_, text)
 	end
 end
 addHeader(tpPage, "TELETRANSPORTE")
-local travelToggle = addToggle(tpPage, "Ir a la isla",
+local travelToggle
+travelToggle = addToggle(tpPage, "Ir a la isla",
 	"Vuela al destino y se queda flotando ahí.",
 	function(v)
 		if v then
@@ -1965,6 +1962,10 @@ LP.CharacterAdded:Connect(function()
 		pcall(function() Fly.bv:Destroy() end)
 		Fly.bv = nil
 	end
+	if Fly.noclipConn then
+		pcall(function() Fly.noclipConn:Disconnect() end)
+		Fly.noclipConn = nil
+	end
 	Combat.enRango = false
 	Combat.lastAtk = 0
 	if State.mode then startFly() end
@@ -1994,4 +1995,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.1 cargado")
+status("KAB HUB v4.2 cargado")
