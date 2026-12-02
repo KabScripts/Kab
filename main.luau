@@ -1,4 +1,4 @@
---// KAB HUB v5.9 · Blox Fruits · archivo único
+--// KAB HUB v6.1 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -55,6 +55,15 @@ end
 
 local function normalizar(s)
 	return (tostring(s or ""):lower():gsub("[^%a]", ""))
+end
+
+local function puntajeMob(n, m)
+	if m == "" or n == "" then return 0 end
+	if n == m then return 4 end
+	if string.sub(n, 1, #m) == m then return 3 end
+	if string.find(n, m, 1, true) then return 2 end
+	if string.find(n, "mummy", 1, true) and string.find(m, "mummy", 1, true) then return 2 end
+	return 0
 end
 
 local function groundAt(pos)
@@ -738,17 +747,19 @@ local function skill()
 	end)
 end
 
-local function nearestEnemy(pos, maxDist)
-	local best, bestD = nil, maxDist or math.huge
+local function buscarEnemigo(pos, radio, filtro)
+	local mejor, mejorD = nil, radio or math.huge
 	for _, e in ipairs(Scan.enemies) do
 		if e.hrp.Parent and e.hum.Health > 0 then
-			local d = (e.hrp.Position - pos).Magnitude
-			if d < bestD then
-				best, bestD = e, d
+			if not filtro or puntajeMob(e.nameN, filtro) > 0 then
+				local d = (e.hrp.Position - pos).Magnitude
+				if d < mejorD then
+					mejor, mejorD = e, d
+				end
 			end
 		end
 	end
-	return best
+	return mejor
 end
 
 local function centroDe(e)
@@ -798,9 +809,9 @@ local function engage(e, solo)
 	end
 end
 
---// ---------- módulos ----------
+--// ---------- farmeo base ----------
 local spawnSkip = {}
-local Farm = { spawn = nil, enemy = nil, arrived = nil }
+local Farm = { spawn = nil, enemy = nil, arrived = nil, kills = 0, filtro = nil }
 
 local function pickSpawn()
 	local lvl = playerLevel()
@@ -863,6 +874,7 @@ local function farmTick()
 	ensureWeapon()
 
 	if Farm.enemy and (not Farm.enemy.model.Parent or Farm.enemy.hum.Health <= 0) then
+		Farm.kills = Farm.kills + 1
 		Farm.enemy = nil
 		Combat.enRango = false
 	end
@@ -889,13 +901,17 @@ local function farmTick()
 	end
 
 	if not Farm.enemy then
-		Farm.enemy = nearestEnemy(hrp.Position, 120) or nearestEnemy(spawn.pos, CONFIG.RangoSpawn)
+		Farm.enemy = buscarEnemigo(hrp.Position, 120, Farm.filtro)
+			or buscarEnemigo(spawn.pos, CONFIG.RangoSpawn, Farm.filtro)
+			or buscarEnemigo(hrp.Position, 120, nil)
+			or buscarEnemigo(spawn.pos, CONFIG.RangoSpawn, nil)
 	end
 
 	if Farm.enemy then
 		Farm.arrived = nil
 		engage(Farm.enemy)
-		status(string.format("%s · HP %d", Farm.enemy.name, math.floor(Farm.enemy.hum.Health)))
+		status(string.format("%s · HP %d · bajas %d", Farm.enemy.name,
+			math.floor(Farm.enemy.hum.Health), Farm.kills))
 		return
 	end
 
@@ -1049,29 +1065,17 @@ local Quest = {
 	entry = nil,
 	obj = nil,
 	objAt = 0,
-	confirmada = nil,
 	ultimoIntento = 0,
 	ultimoCobro = 0,
-	fallos = 0,
 	rendirseHasta = 0,
 	recompensas = 0,
 	error = "",
 	actual = 0,
 	total = 0,
-	contador = -1,
-	contadorAt = 0,
-	gracia = 0,
+	tope = 8,
+	farmAt = 0,
 	texto = "",
 }
-
-local function puntajeMob(n, m)
-	if m == "" or n == "" then return 0 end
-	if n == m then return 4 end
-	if string.sub(n, 1, #m) == m then return 3 end
-	if string.find(n, m, 1, true) then return 2 end
-	if string.find(n, "mummy", 1, true) and string.find(m, "mummy", 1, true) then return 2 end
-	return 0
-end
 
 local function entradaParaMob(nombreN, nivel)
 	local mejor, mejorP, mejorLv = nil, 0, -1
@@ -1159,7 +1163,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v59" then return true end
+		if p.Name == "KAB_v61" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1191,23 +1195,6 @@ local function aceptarDialogo()
 	return false
 end
 
-local function mobCercano(pos, mobN, radio)
-	local r = radio or 300
-	local mejor, mejorP, mejorD = nil, -1, math.huge
-	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 then
-			local p = puntajeMob(e.nameN, mobN)
-			if p > 0 then
-				local d = (e.hrp.Position - pos).Magnitude
-				if d < r and (p > mejorP or (p == mejorP and d < mejorD)) then
-					mejor, mejorP, mejorD = e, p, d
-				end
-			end
-		end
-	end
-	return mejor
-end
-
 local function questTick()
 	local _, hrp = getChar()
 	if not hrp then return end
@@ -1217,6 +1204,7 @@ local function questTick()
 
 	if ahora < Quest.rendirseHasta then
 		Quest.estado = "sin misión"
+		Farm.filtro = nil
 		farmTick()
 		return
 	end
@@ -1229,6 +1217,7 @@ local function questTick()
 	local obj = Quest.obj
 	if not obj then
 		Quest.estado = "sin objetivo"
+		Farm.filtro = nil
 		farmTick()
 		return
 	end
@@ -1238,35 +1227,22 @@ local function questTick()
 	if Quest.entry ~= entry then
 		Quest.entry = entry
 		Quest.fase = "tomar"
-		Quest.confirmada = nil
 		Quest.fallos = 0
-		Quest.contador = -1
-		Quest.contadorAt = ahora
-		Quest.gracia = 0
+		Farm.kills = 0
 	end
 
 	local activa, actual, total, texto = trackerDatos()
 	Quest.actual, Quest.total, Quest.texto = actual, total, texto
-
-	if actual ~= Quest.contador then
-		Quest.contador = actual
-		Quest.contadorAt = ahora
-	end
+	if total > 0 then Quest.tope = total end
 
 	if Quest.fase == "farmear" then
-		if total > 0 and actual >= total then
+		if Farm.kills >= Quest.tope or (total > 0 and actual >= total) then
 			Quest.fase = "cobrar"
-			Quest.confirmada = nil
-		elseif ahora > Quest.gracia then
-			if not activa then
-				Quest.fase = "cobrar"
-				Quest.confirmada = nil
-			elseif ahora - Quest.contadorAt > 60 then
-				Quest.fase = "tomar"
-				Quest.confirmada = nil
-				Quest.contadorAt = ahora
-				Quest.gracia = ahora + 12
-			end
+			Combat.enRango = false
+		elseif ahora - Quest.farmAt > 240 then
+			Quest.fase = "tomar"
+			Quest.farmAt = ahora
+			Farm.kills = 0
 		end
 	end
 
@@ -1293,30 +1269,28 @@ local function questTick()
 			local pr = promptCerca(entry.q, 30)
 			if pr then
 				pcall(function() fireproximityprompt(pr) end)
+				task.wait(0.3)
 			end
+			local _, _, t1 = trackerDatos()
 			invokeCommF("StartQuest", entry.name, entry.idx)
 			task.wait(0.4)
-			if not trackerDatos() then
-				aceptarDialogo()
-				task.wait(0.4)
-			end
-			if trackerDatos() then
-				Quest.confirmada = entry
-				Quest.fase = "farmear"
-				Quest.fallos = 0
-				Quest.estado = "activa"
-				Quest.contadorAt = os.clock()
-				Quest.gracia = os.clock() + 12
-				status("Misión tomada: " .. entry.mob)
-			else
-				Quest.fallos = Quest.fallos + 1
-				Quest.error = string.format("%s #%d", entry.name, entry.idx)
-				status(string.format("Pidiendo %s #%d · intento %d", entry.name, entry.idx, Quest.fallos))
-				if Quest.fallos >= 3 then
-					Quest.rendirseHasta = ahora + 20
-					Quest.fallos = 0
-				end
-			end
+			aceptarDialogo()
+			task.wait(0.2)
+			local _, _, t2 = trackerDatos()
+			local tope = 0
+			if t2 and t2 > 0 then tope = t2 elseif t1 and t1 > 0 then tope = t1 end
+
+			Quest.tope = (tope > 0) and tope or 8
+			Quest.fase = "farmear"
+			Quest.farmAt = os.clock()
+			Quest.estado = "activa"
+			Farm.kills = 0
+			Farm.enemy = nil
+			Farm.spawn = spawn
+			Farm.arrived = nil
+			Farm.filtro = entry.mobN
+			Combat.enRango = false
+			status(string.format("Misión tomada: %s · meta %d", entry.mob, Quest.tope))
 		end
 		return
 	end
@@ -1328,43 +1302,26 @@ local function questTick()
 			local pr = promptCerca(entry.q, 40)
 			if pr then
 				pcall(function() fireproximityprompt(pr) end)
-				task.wait(0.15)
+				task.wait(0.2)
 			end
 			invokeCommF("Reward", entry.name, entry.idx)
 			invokeCommF("Reward")
+			task.wait(0.15)
+			aceptarDialogo()
 			Quest.recompensas = Quest.recompensas + 1
 			Quest.fase = "tomar"
-			Quest.confirmada = nil
-			Quest.contador = -1
-			Quest.contadorAt = os.clock()
-			Quest.gracia = 0
+			Farm.kills = 0
+			Farm.enemy = nil
+			Combat.enRango = false
 			status("Recompensa cobrada · total " .. Quest.recompensas)
 		end
 		return
 	end
 
-	Quest.estado = string.format("activa %d/%d", actual, total)
-
-	local objetivo = mobCercano(spawn.pos, entry.mobN, 300)
-	if not objetivo then
-		objetivo = mobCercano(hrp.Position, entry.mobN, 800)
-	end
-
-	if objetivo then
-		engage(objetivo, true)
-		status(string.format("%s %d/%d · %s HP %d", entry.mob, actual, total,
-			objetivo.name, math.floor(objetivo.hum.Health)))
-		return
-	end
-
-	local d = (spawn.pos - hrp.Position).Magnitude
-	if d > 90 then
-		goToGround(spawn.pos)
-		status(string.format("%s %d/%d · yendo · %d m", entry.mob, actual, total, math.floor(d)))
-	else
-		goTo(spawn.pos + Vector3.new(0, 14, 0))
-		status(string.format("%s %d/%d · esperando mobs", entry.mob, actual, total))
-	end
+	Quest.estado = string.format("farmeando %d/%d", Farm.kills, Quest.tope)
+	Farm.spawn = spawn
+	Farm.filtro = entry.mobN
+	farmTick()
 end
 
 --// ---------- cofres ----------
@@ -1985,7 +1942,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v59"
+gui.Name = "KAB_v61"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -2054,7 +2011,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.9"
+title.Text = "KAB HUB v6.1"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2564,16 +2521,16 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 			Quest.obj = nil
 			Quest.objAt = 0
 			Quest.fase = "tomar"
-			Quest.confirmada = nil
-			Quest.fallos = 0
 			Quest.rendirseHasta = 0
 			Quest.ultimoIntento = 0
 			Quest.ultimoCobro = 0
-			Quest.contador = -1
-			Quest.contadorAt = os.clock()
-			Quest.gracia = 0
+			Quest.tope = 8
+			Quest.farmAt = os.clock()
 			Quest.error = ""
 			Quest.estado = "iniciando"
+			Farm.kills = 0
+			Farm.enemy = nil
+			Farm.filtro = nil
 			if State.autoMin then setMinimized(true) end
 			status("Farmeo activado")
 		else
@@ -2755,7 +2712,7 @@ addToggle(setPage, "Usar habilidades Z/X/C/V",
 	function(v) State.skills = v end)
 addHeader(setPage, "DIAGNÓSTICO")
 local diagLabel = Instance.new("TextLabel")
-diagLabel.Size = UDim2.new(1, 0, 0, 270)
+diagLabel.Size = UDim2.new(1, 0, 0, 290)
 diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 diagLabel.BorderSizePixel = 0
 diagLabel.Text = "midiendo..."
@@ -2874,16 +2831,16 @@ local function tick()
 			end
 		end
 		local txt = Quest.texto
-		if #txt > 60 then txt = string.sub(txt, 1, 60) .. "..." end
+		if #txt > 55 then txt = string.sub(txt, 1, 55) .. "..." end
 		diagLabel.Text = string.format(
-			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nMisión: %s\nProgreso: %d/%d\nFase: %s\nGracia: %d s\nNPC: %s\nTracker: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nMisión: %s\nProgreso: %d/%d\nBajas: %d/%d\nFase: %s\nNPC: %s\nTracker: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
 			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, contarCofres(),
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
 			tostring(Quest.estado),
 			(Quest.entry and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob) or "-"),
 			Quest.actual, Quest.total,
+			Farm.kills, Quest.tope,
 			tostring(Quest.fase),
-			math.max(0, math.floor(Quest.gracia - now)),
 			npcD,
 			(txt ~= "" and txt or "-"),
 			CommF and "OK" or "FALTA",
@@ -2916,11 +2873,9 @@ LP.CharacterAdded:Connect(function()
 	Combat.enRango = false
 	Combat.lastAtk = 0
 	Quest.fase = "tomar"
-	Quest.confirmada = nil
-	Quest.fallos = 0
-	Quest.contador = -1
-	Quest.contadorAt = os.clock()
-	Quest.gracia = 0
+	Quest.farmAt = os.clock()
+	Farm.kills = 0
+	Farm.enemy = nil
 	if State.mode then startFly() end
 end)
 
@@ -2945,4 +2900,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.9 cargado")
+status("KAB HUB v6.1 cargado")
