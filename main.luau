@@ -1,4 +1,4 @@
---// KAB HUB v4.9 · Blox Fruits · archivo único
+--// KAB HUB v5.0 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -212,9 +212,9 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local t = Fly.target
 	if not t then return end
-	local enCofres = (State.mode == "chests")
+	local modoVuelo = (State.mode == "chests" or State.mode == "frutas")
 
-	if enCofres then
+	if modoVuelo then
 		if hum and not hum.PlatformStand then
 			hum.PlatformStand = true
 		end
@@ -502,56 +502,108 @@ local function contarCofres()
 	return pend
 end
 
-local FRUIT_WORDS = { "fruit", "fruta" }
+--// ---------- frutas: registro ----------
+local Frutas = { modelos = {}, ultimoCarpetas = 0, ultimoProfundo = 0, profundoActivo = false }
+local frutaHecha = setmetatable({}, { __mode = "k" })
+local FRUTA_TTL = 90
 
-local function isFruitName(n)
+local function esNombreFruta(n)
 	n = string.lower(tostring(n))
-	for _, w in ipairs(FRUIT_WORDS) do
-		if string.find(n, w, 1, true) then return true end
-	end
-	return false
+	return string.find(n, "fruit", 1, true) ~= nil or string.find(n, "fruta", 1, true) ~= nil
 end
 
-local function fruitPart(o)
+local function frutaParte(o)
 	local h = o:FindFirstChild("Handle")
 	if h and h:IsA("BasePart") then return h end
 	if o:IsA("BasePart") then return o end
 	return o:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function refreshFruits()
-	local out, seen = {}, {}
-	local function add(o)
-		if seen[o] then return end
-		local part = fruitPart(o)
-		if not part then return end
-		seen[o] = true
-		table.insert(out, { model = o, part = part, pos = part.Position, name = o.Name })
+local function registrarFruta(o)
+	if not o or not o.Parent then return end
+	if Frutas.modelos[o] then return end
+	if not (o:IsA("Tool") or o:IsA("Model") or o:IsA("BasePart")) then return end
+	if not esNombreFruta(o.Name) then return end
+	if o:FindFirstChildOfClass("Humanoid") then return end
+	if o:IsDescendantOf(LP) then return end
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= LP and o:IsDescendantOf(pl) then return end
 	end
+	local part = frutaParte(o)
+	if not part then return end
+	Frutas.modelos[o] = { model = o, part = part, nombre = o.Name }
+end
+
+local function escanearFrutasCarpetas()
 	for _, o in ipairs(WS:GetChildren()) do
-		local clase = o.ClassName
-		if (clase == "Tool" or clase == "Model") and isFruitName(o.Name) then
-			local dentro = false
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if o:IsDescendantOf(pl) then
-					dentro = true
-					break
-				end
-			end
-			if not dentro and not o:FindFirstChildOfClass("Humanoid") then
-				add(o)
-			end
-		end
+		registrarFruta(o)
 	end
 	for _, n in ipairs({ "Fruits", "Frutas", "FruitModels", "DroppedFruits" }) do
 		local f = WS:FindFirstChild(n)
 		if f then
 			for _, o in ipairs(f:GetChildren()) do
-				add(o)
+				registrarFruta(o)
 			end
 		end
 	end
+end
+
+local function escanearFrutasProfundo()
+	local cola = { WS }
+	local cuenta = 0
+	while #cola > 0 do
+		local nodo = table.remove(cola)
+		for _, o in ipairs(nodo:GetChildren()) do
+			cuenta = cuenta + 1
+			if cuenta % 2000 == 0 then
+				task.wait()
+				if not running then return end
+			end
+			if (o:IsA("Tool") or o:IsA("Model") or o:IsA("BasePart")) and esNombreFruta(o.Name) then
+				registrarFruta(o)
+			end
+			if o:IsA("Folder") or o:IsA("Model") then
+				table.insert(cola, o)
+			end
+		end
+	end
+end
+
+local function frutaValida(e)
+	if not e or not e.model or not e.model.Parent then return false end
+	if not e.part or not e.part.Parent then return false end
+	local t = frutaHecha[e.model]
+	if t and os.clock() - t < FRUTA_TTL then return false end
+	return true
+end
+
+local function refrescarListaFrutas()
+	local out = {}
+	for m, e in pairs(Frutas.modelos) do
+		if m.Parent and e.part.Parent then
+			table.insert(out, { model = m, part = e.part, pos = e.part.Position, name = e.nombre })
+		else
+			Frutas.modelos[m] = nil
+		end
+	end
 	Scan.fruits = out
+end
+
+local function actualizarFrutas()
+	local ahora = os.clock()
+	if ahora - Frutas.ultimoCarpetas > 1 then
+		Frutas.ultimoCarpetas = ahora
+		pcall(escanearFrutasCarpetas)
+	end
+	if ahora - Frutas.ultimoProfundo > 20 and not Frutas.profundoActivo then
+		Frutas.ultimoProfundo = ahora
+		Frutas.profundoActivo = true
+		task.spawn(function()
+			pcall(escanearFrutasProfundo)
+			Frutas.profundoActivo = false
+		end)
+	end
+	refrescarListaFrutas()
 end
 
 local function refreshIslands()
@@ -1051,6 +1103,148 @@ local function chestTick()
 	end
 end
 
+--// ---------- frutas: auto ----------
+local Fruta = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge,
+	patrulla = nil, patrullaAt = 0 }
+
+local function mejorFruta(hrp)
+	local mejor, mejorD = nil, math.huge
+	for model, e in pairs(Frutas.modelos) do
+		if not model.Parent then
+			Frutas.modelos[model] = nil
+		elseif frutaValida(e) then
+			local d = (e.part.Position - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor, mejorD = e, d
+			end
+		end
+	end
+	return mejor
+end
+
+local function recogerFruta(e)
+	local _, hrp = getChar()
+	if not hrp then return end
+
+	local prompt = e.model:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if prompt then
+		pcall(function() fireproximityprompt(prompt) end)
+	end
+
+	if type(firetouchinterest) == "function" then
+		local partes = { e.part }
+		for _, p in ipairs(e.model:GetDescendants()) do
+			if p:IsA("BasePart") and p ~= e.part then
+				table.insert(partes, p)
+				if #partes >= 6 then break end
+			end
+		end
+		for _, p in ipairs(partes) do
+			pcall(function() firetouchinterest(hrp, p, 0) end)
+			pcall(function() firetouchinterest(p, hrp, 0) end)
+			task.wait(0.02)
+			pcall(function() firetouchinterest(hrp, p, 1) end)
+			pcall(function() firetouchinterest(p, hrp, 1) end)
+		end
+	end
+end
+
+local function frutaTick()
+	local _, hrp = getChar()
+	if not hrp then return end
+	if not Fly.on then startFly() end
+
+	local ahora = os.clock()
+
+	if Fruta.objetivo and not frutaValida(Fruta.objetivo) then
+		Fruta.objetivo = nil
+		Fruta.intentos = 0
+	end
+
+	if Fruta.objetivo then
+		local dNow = (Fruta.objetivo.part.Position - hrp.Position).Magnitude
+		if dNow < Fruta.mejorD - 4 then
+			Fruta.mejorD = dNow
+			Fruta.lock = ahora
+		end
+		if ahora - Fruta.lock > 20 then
+			frutaHecha[Fruta.objetivo.model] = ahora
+			Fruta.objetivo = nil
+			Fruta.intentos = 0
+			status("Fruta inalcanzable · siguiente")
+			return
+		end
+	end
+
+	if not Fruta.objetivo then
+		local e = mejorFruta(hrp)
+		if e then
+			Fruta.objetivo = e
+			Fruta.intentos = 0
+			Fruta.mejorD = math.huge
+			Fruta.lock = ahora
+			Fruta.patrulla = nil
+		else
+			if not Fruta.patrulla
+				or ahora - Fruta.patrullaAt > 20
+				or (hrp.Position - Fruta.patrulla).Magnitude < 40 then
+				Fruta.patrulla = elegirPatrulla(hrp)
+				Fruta.patrullaAt = ahora
+			end
+			goTo(Fruta.patrulla)
+			status("Sin frutas a la vista · explorando")
+			return
+		end
+	end
+
+	local e = Fruta.objetivo
+	local pos = e.part.Position
+	local d3 = (pos - hrp.Position).Magnitude
+
+	if d3 > 200 then
+		goTo(pos + Vector3.new(0, 60, 0))
+		status(string.format("%s · lejos %d m", e.nombre, math.floor(d3)))
+		return
+	end
+
+	if d3 > 5 then
+		goTo(pos + Vector3.new(0, 2, 0))
+		status(string.format("%s · %d m", e.nombre, math.floor(d3)))
+		return
+	end
+
+	Fruta.intentos = Fruta.intentos + 1
+	recogerFruta(e)
+	status(string.format("Recogiendo %s · intento %d", e.nombre, Fruta.intentos))
+	task.wait(0.35)
+
+	local recogida = not e.model.Parent
+	if not recogida and Fruta.intentos <= 2 then
+		local c2, hrp2 = getChar()
+		if hrp2 then
+			hrp2.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0))
+			Fly.pos = hrp2.Position
+			Fly.vel = Vector3.zero
+		end
+		task.wait(0.12)
+		recogerFruta(e)
+		task.wait(0.35)
+		if not e.model.Parent then recogida = true end
+	end
+
+	if recogida then
+		frutaHecha[e.model] = os.clock()
+		Fruta.objetivo = nil
+		Fruta.intentos = 0
+		status("Fruta recogida: " .. e.nombre)
+	elseif Fruta.intentos >= 2 then
+		frutaHecha[e.model] = os.clock()
+		Fruta.objetivo = nil
+		Fruta.intentos = 0
+		status("No se pudo recoger: " .. e.nombre)
+	end
+end
+
 local function travelTick()
 	local _, hrp = getChar()
 	if not hrp or not State.travelPos then return end
@@ -1308,7 +1502,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v49"
+gui.Name = "KAB_v50"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1377,7 +1571,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.9"
+title.Text = "KAB HUB v5.0"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1927,6 +2121,35 @@ infoJefes.TextXAlignment = Enum.TextXAlignment.Left
 infoJefes.Parent = farmPage
 corner(infoJefes, 6)
 
+addHeader(farmPage, "AUTO FRUTAS")
+local frutaToggle = addToggle(farmPage, "Auto frutas",
+	"Vuela a las frutas tiradas en el mar y las recoge.",
+	function(v)
+		if v then
+			State.mode = "frutas"
+			startFly()
+			Frutas.ultimoProfundo = 0
+			escanearFrutasCarpetas()
+			if State.autoMin then setMinimized(true) end
+			status("Auto frutas activado")
+		else
+			if State.mode == "frutas" then State.mode = nil end
+			status("Auto frutas apagado")
+		end
+	end)
+local infoFrutas = Instance.new("TextLabel")
+infoFrutas.Size = UDim2.new(1, 0, 0, 54)
+infoFrutas.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+infoFrutas.BorderSizePixel = 0
+infoFrutas.Text = "Busca frutas tiradas en todo el mar (sea 1, 2 o 3), vuela a la más cercana y la toca para recogerla."
+infoFrutas.TextColor3 = COL.dim
+infoFrutas.Font = Enum.Font.Gotham
+infoFrutas.TextSize = 10
+infoFrutas.TextWrapped = true
+infoFrutas.TextXAlignment = Enum.TextXAlignment.Left
+infoFrutas.Parent = farmPage
+corner(infoFrutas, 6)
+
 local chestPage = addTab("Cofres")
 addHeader(chestPage, "COFRES")
 local chestToggle = addToggle(chestPage, "Auto cofres",
@@ -2119,9 +2342,11 @@ local function tick()
 		refreshWeaponsAt = now + 5
 		pcall(refreshWeaponList)
 	end
-	if (State.esp or State.espIslas) and now >= nextScan.fruits then
-		nextScan.fruits = now + 2
-		pcall(refreshFruits)
+	if State.esp or State.mode == "frutas" then
+		if now >= nextScan.fruits then
+			nextScan.fruits = now + 1
+			pcall(actualizarFrutas)
+		end
 	end
 	if State.esp or State.espIslas then pcall(updateESP) end
 
@@ -2129,6 +2354,8 @@ local function tick()
 		pcall(farmTick)
 	elseif State.mode == "boss" then
 		pcall(bossTick)
+	elseif State.mode == "frutas" then
+		pcall(frutaTick)
 	elseif State.mode == "chests" then
 		pcall(chestTick)
 	elseif State.mode == "travel" then
@@ -2198,4 +2425,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.9 cargado")
+status("KAB HUB v5.0 cargado")
