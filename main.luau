@@ -1,4 +1,4 @@
---// KAB HUB v4.0 · Blox Fruits · archivo único
+--// KAB HUB v4.1 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -35,7 +35,7 @@ local COL = {
 local State = { mode = nil, esp = false, espIslas = false, skills = false, autoMin = false,
 	margenJefe = 0, alturaCombate = 8, weapon = nil, travelPos = nil, speed = 170,
 	altura = CONFIG.Altura }
-local Scan = { enemies = {}, spawns = {}, chests = {}, fruits = {}, islands = {} }
+local Scan = { enemies = {}, spawns = {}, fruits = {}, islands = {} }
 local nombresJefe = {}
 local nivelesJefe = {}
 local running = true
@@ -217,11 +217,16 @@ RunService.RenderStepped:Connect(function(dt)
 	if not t then return end
 	local delta = t - Fly.pos
 	local dist = delta.Magnitude
+	local enCofres = (State.mode == "chests")
 	if dist < 0.6 then
 		Fly.pos = t
 		Fly.vel = Vector3.zero
+	elseif enCofres and dist < 8 then
+		Fly.pos = Fly.pos:Lerp(t, math.clamp(dt * 6, 0, 1))
+		Fly.vel = Vector3.zero
 	else
-		local speed = math.clamp(dist * 1.6, CONFIG.FlyMin, State.speed)
+		local vmin = enCofres and 4 or CONFIG.FlyMin
+		local speed = math.clamp(dist * 1.6, vmin, State.speed)
 		local want = delta.Unit * speed
 		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 4, 0, 1))
 		Fly.pos = Fly.pos + Fly.vel * dt
@@ -344,15 +349,20 @@ local function refreshSpawns()
 	end
 	Scan.spawns = out
 end
+
+--// ---------- cofres: registro ----------
 local looted = setmetatable({}, { __mode = "k" })
-local lootedPos = {}
+local LOOT_TTL = 60
 local CHEST_WORDS = { "chest", "cofre", "crate", "treasure" }
 
-local function clavePos(pos)
-	return string.format("%d,%d,%d", math.floor(pos.X / 4), math.floor(pos.Y / 4), math.floor(pos.Z / 4))
-end
+local Cofres = {
+	modelos = {},
+	ultimoCarpetas = 0,
+	ultimoProfundo = 0,
+	profundoActivo = false,
+}
 
-local function isChestName(n)
+local function esNombreCofre(n)
 	n = string.lower(tostring(n))
 	for _, w in ipairs(CHEST_WORDS) do
 		if string.find(n, w, 1, true) then return true end
@@ -360,106 +370,69 @@ local function isChestName(n)
 	return false
 end
 
-local function esCarpetaCofre(p)
-	if not p then return false end
-	return p.Name == "ChestModels" or p.Name == "Chests" or p.Name == "Cofres"
-end
-
-local function modeloCofreDe(parte)
-	local node = parte
-	for _ = 1, 6 do
-		if not node or node == WS then break end
-		if esCarpetaCofre(node.Parent) then return node end
-		if node:IsA("Model") and isChestName(node.Name) then return node end
-		node = node.Parent
-	end
-	return nil
-end
-
-local function chestEntry(model, part)
-	if not part or not part:IsA("BasePart") then return nil end
-	if not model or model:IsDescendantOf(LP) then return nil end
-	return {
-		model = model,
+local function registrarCofre(o)
+	if not o or not o.Parent then return end
+	if Cofres.modelos[o] then return end
+	if o:IsA("Folder") then return end
+	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
+	if o:IsDescendantOf(LP) then return end
+	local prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true)
+	local click = o:FindFirstChildWhichIsA("ClickDetector", true)
+	if not prompt and not click then return end
+	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
+	if not part then return end
+	Cofres.modelos[o] = {
+		model = o,
 		part = part,
 		pos = part.Position,
-		prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true),
-		click = model:FindFirstChildWhichIsA("ClickDetector", true),
+		prompt = prompt,
+		click = click,
 	}
 end
 
-local chestDeepAt = 0
-
-local function refreshChests()
-	local out, seen = {}, {}
-	local function add(model, part)
-		if not model or seen[model] then return end
-		local e = chestEntry(model, part)
-		if e then
-			seen[model] = true
-			table.insert(out, e)
-		end
-	end
-	for _, n in ipairs({ "ChestModels", "Chests", "Cofres", "Chest", "Treasure" }) do
-		local f = WS:FindFirstChild(n)
+local function escanearCarpetasCofre()
+	for _, nombre in ipairs({ "ChestModels", "Chests", "Cofres" }) do
+		local f = WS:FindFirstChild(nombre)
 		if f then
 			for _, o in ipairs(f:GetChildren()) do
-				if o:IsA("BasePart") then
-					add(o, o)
-				else
-					add(o, o:FindFirstChildWhichIsA("BasePart", true))
-				end
+				registrarCofre(o)
 			end
 		end
 	end
-	if #out == 0 and os.clock() >= chestDeepAt then
-		chestDeepAt = os.clock() + 12
-		local count = 0
-		for _, o in ipairs(WS:GetDescendants()) do
-			count = count + 1
-			if count > 120000 then break end
-			if (o:IsA("Model") or o:IsA("BasePart")) and isChestName(o.Name) then
-				local part
-				if o:IsA("BasePart") then
-					part = o
-				else
-					part = o:FindFirstChildWhichIsA("BasePart", true)
-				end
-				add(o, part)
-			end
-		end
-	end
-	Scan.chests = out
 end
 
-local function cofreYaAbierto(model, pos)
-	if model and looted[model] then return true end
-	if pos and lootedPos[clavePos(pos)] then return true end
-	return false
-end
-
-local function nearbyChest(radius)
-	local _, hrp = getChar()
-	if not hrp then return nil end
-	local params = OverlapParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { LP.Character }
-	local parts = WS:GetPartBoundsInRadius(hrp.Position, radius, params)
-	local best, bestD = nil, math.huge
-	for _, p in ipairs(parts) do
-		local modelo = modeloCofreDe(p)
-		if modelo and not cofreYaAbierto(modelo, p.Position) then
-			local d = (p.Position - hrp.Position).Magnitude
-			if d < bestD then
-				local e = chestEntry(modelo, p)
-				if e then
-					bestD = d
-					best = e
-				end
+local function escanearCofresProfundo()
+	local cola = { WS }
+	local cuenta = 0
+	while #cola > 0 do
+		local nodo = table.remove(cola)
+		for _, o in ipairs(nodo:GetChildren()) do
+			cuenta = cuenta + 1
+			if cuenta % 800 == 0 then
+				task.wait()
+				if not running then return end
+			end
+			if (o:IsA("Model") or o:IsA("BasePart")) and esNombreCofre(o.Name) then
+				registrarCofre(o)
+			end
+			if not o:IsA("BasePart") then
+				table.insert(cola, o)
 			end
 		end
 	end
-	return best, bestD
+end
+
+local function cofreYaAbierto(model)
+	local t = looted[model]
+	return t ~= nil and os.clock() - t < LOOT_TTL
+end
+
+local function contarCofres()
+	local n = 0
+	for m in pairs(Cofres.modelos) do
+		if m.Parent then n = n + 1 end
+	end
+	return n
 end
 
 local FRUIT_WORDS = { "fruit", "fruta" }
@@ -671,6 +644,7 @@ local function engage(e, solo)
 		skill()
 	end
 end
+
 --// ---------- módulos ----------
 local spawnSkip = {}
 local Farm = { spawn = nil, enemy = nil, arrived = nil }
@@ -792,27 +766,46 @@ local function farmTick()
 end
 
 --// ---------- cofres ----------
-local Cofre = { objetivo = nil, intentos = 0, lock = 0 }
+local Cofre = {
+	objetivo = nil,
+	intentos = 0,
+	lock = 0,
+	mejorD = math.huge,
+	ignorar = {},
+}
+local Islas = { visitadas = {} }
 
-local function cofreValido(ch)
-	if not ch or not ch.model or not ch.model.Parent then return false end
-	if not ch.part or not ch.part.Parent then return false end
-	if cofreYaAbierto(ch.model, ch.pos) then return false end
+local function cofreValido(e)
+	if not e or not e.model or not e.model.Parent then return false end
+	if not e.part or not e.part.Parent then return false end
+	if cofreYaAbierto(e.model) then return false end
+	local ig = Cofre.ignorar[e.model]
+	if ig and os.clock() < ig then return false end
 	return true
 end
 
-local function marcarAbierto(ch)
-	if not ch then return end
-	if ch.model then looted[ch.model] = true end
-	if ch.pos then lootedPos[clavePos(ch.pos)] = true end
+local function mejorCofre(hrp)
+	local mejor, mejorD = nil, math.huge
+	for model, e in pairs(Cofres.modelos) do
+		if not model.Parent then
+			Cofres.modelos[model] = nil
+		elseif cofreValido(e) then
+			e.pos = e.part.Position
+			local d = (e.pos - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor, mejorD = e, d
+			end
+		end
+	end
+	return mejor
 end
 
-local function abrirCofre(ch)
-	local c, hrp = getChar()
+local function abrirCofre(e)
+	local _, hrp = getChar()
 	if not hrp then return end
 
-	local prompt = ch.prompt or ch.model:FindFirstChildWhichIsA("ProximityPrompt", true)
-	local click = ch.click or ch.model:FindFirstChildWhichIsA("ClickDetector", true)
+	local prompt = e.prompt or e.model:FindFirstChildWhichIsA("ProximityPrompt", true)
+	local click = e.click or e.model:FindFirstChildWhichIsA("ClickDetector", true)
 
 	if prompt then
 		pcall(function() fireproximityprompt(prompt) end)
@@ -831,11 +824,11 @@ local function abrirCofre(ch)
 	end
 
 	if type(firetouchinterest) == "function" then
-		local partes = { ch.part }
-		for _, p in ipairs(ch.model:GetDescendants()) do
-			if p:IsA("BasePart") and p ~= ch.part then
+		local partes = { e.part }
+		for _, p in ipairs(e.model:GetDescendants()) do
+			if p:IsA("BasePart") and p ~= e.part then
 				table.insert(partes, p)
-				if #partes >= 8 then break end
+				if #partes >= 6 then break end
 			end
 		end
 		for _, p in ipairs(partes) do
@@ -847,82 +840,126 @@ local function abrirCofre(ch)
 	return prompt
 end
 
-local function buscarCofre(hrp)
-	local near = nearbyChest(90)
-	if cofreValido(near) then return near end
-	local best, bestD = nil, math.huge
-	for _, ch in ipairs(Scan.chests) do
-		if cofreValido(ch) then
-			local d = (ch.pos - hrp.Position).Magnitude
-			if d < bestD then
-				best, bestD = ch, d
+local function islaSiguienteCofre(hrp)
+	if #Scan.islands == 0 then return nil end
+	local ahora = os.clock()
+	local mejor, mejorD = nil, math.huge
+	for _, isl in ipairs(Scan.islands) do
+		local v = Islas.visitadas[isl.name]
+		if not v or ahora - v > 240 then
+			local d = (isl.pos - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor, mejorD = isl, d
 			end
 		end
 	end
-	return best
+	return mejor
 end
 
 local function chestTick()
-	local c, hrp = getChar()
+	local _, hrp = getChar()
 	if not hrp then return end
+	if not Fly.on then startFly() end
 
-	if Cofre.objetivo and (not cofreValido(Cofre.objetivo) or os.clock() - Cofre.lock > 45) then
-		marcarAbierto(Cofre.objetivo)
-		Cofre.objetivo = nil
-		Cofre.intentos = 0
+	local ahora = os.clock()
+
+	if ahora - Cofres.ultimoCarpetas > 1.5 then
+		Cofres.ultimoCarpetas = ahora
+		pcall(escanearCarpetasCofre)
+	end
+
+	if ahora - Cofres.ultimoProfundo > 25 and not Cofres.profundoActivo then
+		Cofres.ultimoProfundo = ahora
+		Cofres.profundoActivo = true
+		task.spawn(function()
+			pcall(escanearCofresProfundo)
+			Cofres.profundoActivo = false
+		end)
+	end
+
+	if Cofre.objetivo then
+		if not cofreValido(Cofre.objetivo) then
+			Cofre.objetivo = nil
+			Cofre.intentos = 0
+		else
+			local dNow = (Cofre.objetivo.part.Position - hrp.Position).Magnitude
+			if dNow < Cofre.mejorD - 4 then
+				Cofre.mejorD = dNow
+				Cofre.lock = ahora
+			end
+			if ahora - Cofre.lock > 20 then
+				Cofre.ignorar[Cofre.objetivo.model] = ahora + 60
+				Cofre.objetivo = nil
+				Cofre.intentos = 0
+				status("Cofre inalcanzable · siguiente")
+				return
+			end
+		end
 	end
 
 	if not Cofre.objetivo then
-		local nuevo = buscarCofre(hrp)
-		if not nuevo then
-			status("Sin cofres aquí · cambiando de isla")
-			patrol()
+		local e = mejorCofre(hrp)
+		if e then
+			Cofre.objetivo = e
+			Cofre.intentos = 0
+			Cofre.mejorD = math.huge
+			Cofre.lock = ahora
+		else
+			local isl = islaSiguienteCofre(hrp)
+			if isl then
+				Islas.visitadas[isl.name] = ahora
+				goToGround(isl.pos)
+				status("Sin cofres · yendo a " .. isl.name)
+			else
+				local a = math.random() * math.pi * 2
+				local p = hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(400, 900)
+				goToGround(p)
+				status("Sin cofres · explorando")
+			end
 			return
 		end
-		Cofre.objetivo = nuevo
-		Cofre.intentos = 0
-		Cofre.lock = os.clock()
 	end
 
-	local ch = Cofre.objetivo
-	local d3 = (ch.pos - hrp.Position).Magnitude
+	local e = Cofre.objetivo
+	local pos = e.part.Position
+	local d = (pos - hrp.Position).Magnitude
 
-	if d3 > 220 then
-		goToGround(ch.pos)
-		status(string.format("Cofre lejos · %d m", math.floor(d3)))
+	if d > 220 then
+		goTo(pos + Vector3.new(0, 70, 0))
+		status(string.format("Cofre lejos · %d m", math.floor(d)))
 		return
 	end
 
-	if d3 > CONFIG.RangoCofre then
-		goTo(ch.pos + Vector3.new(0, 5, 0))
-		status(string.format("Cofre · %d m", math.floor(d3)))
+	if d > 18 then
+		goTo(pos + Vector3.new(0, 12, 0))
+		status(string.format("Cofre · %d m", math.floor(d)))
 		return
 	end
 
-	if Fly.on then
-		stopFly()
+	if d > 6 then
+		goTo(pos + Vector3.new(0, 3.5, 0))
+		status(string.format("Cofre · %d m", math.floor(d)))
+		return
 	end
-	local _, r2 = getChar()
-	if r2 then
-		r2.CFrame = CFrame.new(ch.pos + Vector3.new(0, 4, 0))
-	end
-	task.wait(0.2)
 
 	Cofre.intentos = Cofre.intentos + 1
-	local prompt = abrirCofre(ch)
+	local prompt = abrirCofre(e)
 	status(string.format("Abriendo cofre · intento %d", Cofre.intentos))
-
-	task.wait(0.4)
+	task.wait(0.3)
 
 	local abierto = false
+	if not e.model.Parent then abierto = true end
 	if prompt and prompt.Enabled == false then abierto = true end
-	if not ch.model.Parent then abierto = true end
-	if Cofre.intentos >= 3 then abierto = true end
 
 	if abierto then
-		marcarAbierto(ch)
+		looted[e.model] = os.clock()
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
+	elseif Cofre.intentos >= 3 then
+		Cofre.ignorar[e.model] = os.clock() + 20
+		Cofre.objetivo = nil
+		Cofre.intentos = 0
+		status("Cofre sin respuesta · siguiente")
 	end
 end
 
@@ -1180,9 +1217,10 @@ local function clearESP()
 	if espFolder and espFolder.Parent then espFolder:Destroy() end
 	espFolder = nil
 end
+
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v4"
+gui.Name = "KAB_v41"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1231,7 +1269,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.0"
+title.Text = "KAB HUB v4.1"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1609,6 +1647,7 @@ local function addSegment(parent, t, options, callback)
 	end
 	return apply
 end
+
 --// ---------- pestañas ----------
 local farmPage = addTab("Farmeo")
 addHeader(farmPage, "ARMA")
@@ -1672,12 +1711,13 @@ corner(infoJefes, 6)
 local chestPage = addTab("Cofres")
 addHeader(chestPage, "COFRES")
 local chestToggle = addToggle(chestPage, "Auto cofres",
-	"Recorre el mar abriendo cofres sin límite de distancia.",
+	"Recorre el mapa entero abriendo todos los cofres.",
 	function(v)
 		if v then
 			State.mode = "chests"
 			startFly()
-			refreshChests()
+			escanearCarpetasCofre()
+			Cofres.ultimoProfundo = 0
 			if State.autoMin then setMinimized(true) end
 			status("Cofres activado")
 		else
@@ -1685,6 +1725,18 @@ local chestToggle = addToggle(chestPage, "Auto cofres",
 			status("Cofres apagado")
 		end
 	end)
+local infoCofres = Instance.new("TextLabel")
+infoCofres.Size = UDim2.new(1, 0, 0, 54)
+infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+infoCofres.BorderSizePixel = 0
+infoCofres.Text = "Escanea todo el mapa y vuela al cofre más cercano sin detenerse. Si un cofre no responde, lo deja 20 s y sigue."
+infoCofres.TextColor3 = COL.dim
+infoCofres.Font = Enum.Font.Gotham
+infoCofres.TextSize = 10
+infoCofres.TextWrapped = true
+infoCofres.TextXAlignment = Enum.TextXAlignment.Left
+infoCofres.Parent = chestPage
+corner(infoCofres, 6)
 
 local espPage = addTab("ESP")
 addHeader(espPage, "FRUTAS")
@@ -1817,7 +1869,7 @@ task.spawn(function()
 end)
 
 --// ---------- bucle principal ----------
-local nextScan = { enemies = 0, spawns = 0, chests = 0, fruits = 0, islands = 0, diag = 0 }
+local nextScan = { enemies = 0, spawns = 0, fruits = 0, islands = 0, diag = 0 }
 local refreshWeaponsAt = 0
 local weaponSig = ""
 
@@ -1874,10 +1926,6 @@ local function tick()
 		refreshWeaponsAt = now + 5
 		pcall(refreshWeaponList)
 	end
-	if State.mode == "chests" and now >= nextScan.chests then
-		nextScan.chests = now + 4
-		pcall(refreshChests)
-	end
 	if (State.esp or State.espIslas) and now >= nextScan.fruits then
 		nextScan.fruits = now + 2
 		pcall(refreshFruits)
@@ -1902,7 +1950,7 @@ local function tick()
 		local _, hrp = getChar()
 		diagLabel.Text = string.format(
 			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nRemotos: %s\nRango: %s\nVuelo: %s\nError: %s",
-			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, #Scan.chests,
+			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, contarCofres(),
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
 			(regAtk and regHit) and "OK" or "FALTAN",
 			Combat.enRango and "si" or "no",
@@ -1960,4 +2008,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.0 cargado")
+status("KAB HUB v4.1 cargado")
