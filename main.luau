@@ -1,4 +1,4 @@
---// KAB HUB v4.5 · Blox Fruits · archivo único
+--// KAB HUB v4.6 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -202,25 +202,8 @@ end
 
 RunService.RenderStepped:Connect(function(dt)
 	if not Fly.on then return end
-	local c, hrp = getChar()
+	local c, hrp, hum = getChar()
 	if not hrp then return end
-
-	local enCofres = (State.mode == "chests")
-	if enCofres then
-		if not hrp.Anchored then
-			hrp.Anchored = true
-			for _, p in ipairs(c:GetDescendants()) do
-				if p:IsA("BasePart") then p.CanCollide = false end
-			end
-		end
-	elseif hrp.Anchored then
-		hrp.Anchored = false
-	end
-
-	if not Fly.bv or not Fly.bv.Parent then
-		crearHover(hrp)
-	end
-	Fly.bv.Velocity = Vector3.zero
 
 	if os.clock() >= noclipAt then
 		noclipAt = os.clock() + 0.15
@@ -229,17 +212,52 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local t = Fly.target
 	if not t then return end
+	local enCofres = (State.mode == "chests")
+
+	if enCofres then
+		if hum and not hum.PlatformStand then
+			hum.PlatformStand = true
+		end
+		if not Fly.bv or not Fly.bv.Parent then
+			crearHover(hrp)
+		end
+		local delta = t - hrp.Position
+		local dist = delta.Magnitude
+		local vel = Vector3.zero
+		if dist > 0.8 then
+			local speed = math.clamp(dist * 3, 8, State.speed)
+			vel = delta.Unit * math.min(speed, dist / math.max(dt, 0.008))
+		end
+		Fly.bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+		Fly.bv.Velocity = vel
+		Fly.pos = hrp.Position
+		Fly.vel = vel
+		local flat = Vector3.new(delta.X, 0, delta.Z)
+		if flat.Magnitude > 2 then
+			Fly.dir = Fly.dir:Lerp(flat.Unit, math.clamp(dt * 8, 0, 1))
+			if Fly.dir.Magnitude > 0.01 then Fly.dir = Fly.dir.Unit end
+		end
+		hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + Fly.dir)
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		return
+	end
+
+	if hum and hum.PlatformStand then
+		hum.PlatformStand = false
+	end
+
+	if not Fly.bv or not Fly.bv.Parent then
+		crearHover(hrp)
+	end
+	Fly.bv.Velocity = Vector3.zero
+
 	local delta = t - Fly.pos
 	local dist = delta.Magnitude
 	if dist < 0.6 then
 		Fly.pos = t
 		Fly.vel = Vector3.zero
-	elseif enCofres and dist < 8 then
-		Fly.pos = Fly.pos:Lerp(t, math.clamp(dt * 6, 0, 1))
-		Fly.vel = Vector3.zero
 	else
-		local vmin = enCofres and 4 or CONFIG.FlyMin
-		local speed = math.clamp(dist * 1.6, vmin, State.speed)
+		local speed = math.clamp(dist * 1.6, CONFIG.FlyMin, State.speed)
 		local want = delta.Unit * speed
 		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 4, 0, 1))
 		Fly.pos = Fly.pos + Fly.vel * dt
@@ -982,21 +1000,19 @@ local function chestTick()
 
 	local e = Cofre.objetivo
 	local pos = e.part.Position
-	local plano = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
-	local dFlat = plano.Magnitude
+	local d3 = (pos - hrp.Position).Magnitude
 
-	if dFlat > 45 then
-		goTo(Vector3.new(pos.X, pos.Y + 130, pos.Z))
-		status(string.format("Cofre lejos · %d m", math.floor(dFlat)))
+	if d3 > 200 then
+		goTo(pos + Vector3.new(0, 60, 0))
+		status(string.format("Cofre lejos · %d m", math.floor(d3)))
 		return
 	end
 
-	local destino = pos + Vector3.new(0, 3.5, 0)
-	Fly.pos = destino
-	Fly.vel = Vector3.zero
-	Fly.target = destino
-	hrp.CFrame = CFrame.lookAt(destino, destino + Fly.dir)
-	task.wait(0.12)
+	if d3 > 6 then
+		goTo(pos + Vector3.new(0, 5, 0))
+		status(string.format("Cofre · %d m", math.floor(d3)))
+		return
+	end
 
 	Cofre.intentos = Cofre.intentos + 1
 	local prompt = abrirCofre(e)
@@ -1276,7 +1292,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v45"
+gui.Name = "KAB_v46"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1325,7 +1341,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.5"
+title.Text = "KAB HUB v4.6"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -1785,7 +1801,7 @@ local infoCofres = Instance.new("TextLabel")
 infoCofres.Size = UDim2.new(1, 0, 0, 54)
 infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 infoCofres.BorderSizePixel = 0
-infoCofres.Text = "Vuela alto entre islas y baja al cofre. Si un cofre no responde, lo deja 10 min y sigue."
+infoCofres.Text = "Vuela por velocidad física atravesando todo. Si un cofre no responde, lo deja 10 min y sigue."
 infoCofres.TextColor3 = COL.dim
 infoCofres.Font = Enum.Font.Gotham
 infoCofres.TextSize = 10
@@ -2064,4 +2080,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.5 cargado")
+status("KAB HUB v4.6 cargado")
