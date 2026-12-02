@@ -1,4 +1,4 @@
---// KAB HUB v5.0 · Blox Fruits · archivo único
+--// KAB HUB v5.1 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -506,10 +506,20 @@ end
 local Frutas = { modelos = {}, ultimoCarpetas = 0, ultimoProfundo = 0, profundoActivo = false }
 local frutaHecha = setmetatable({}, { __mode = "k" })
 local FRUTA_TTL = 90
+local FRUTA_BASURA = { "skin", "blox_fruits", "mesh", "model", "icon", "texture", "decal", "effect", "vfx", "gui" }
 
 local function esNombreFruta(n)
 	n = string.lower(tostring(n))
+	for _, w in ipairs(FRUTA_BASURA) do
+		if string.find(n, w, 1, true) then return false end
+	end
 	return string.find(n, "fruit", 1, true) ~= nil or string.find(n, "fruta", 1, true) ~= nil
+end
+
+local function terminaEnFruta(n)
+	n = string.lower(tostring(n))
+	local limpio = n:gsub("%s+$", "")
+	return limpio:sub(-5) == "fruit" or limpio:sub(-5) == "fruta"
 end
 
 local function frutaParte(o)
@@ -522,8 +532,14 @@ end
 local function registrarFruta(o)
 	if not o or not o.Parent then return end
 	if Frutas.modelos[o] then return end
-	if not (o:IsA("Tool") or o:IsA("Model") or o:IsA("BasePart")) then return end
 	if not esNombreFruta(o.Name) then return end
+	if o:IsA("Tool") then
+		-- las frutas tiradas son Tools
+	elseif o:IsA("Model") and o.Parent == WS and terminaEnFruta(o.Name) then
+		-- por si alguna viene como modelo suelto en workspace
+	else
+		return
+	end
 	if o:FindFirstChildOfClass("Humanoid") then return end
 	if o:IsDescendantOf(LP) then return end
 	for _, pl in ipairs(Players:GetPlayers()) do
@@ -559,7 +575,7 @@ local function escanearFrutasProfundo()
 				task.wait()
 				if not running then return end
 			end
-			if (o:IsA("Tool") or o:IsA("Model") or o:IsA("BasePart")) and esNombreFruta(o.Name) then
+			if (o:IsA("Tool") or o:IsA("Model")) and esNombreFruta(o.Name) then
 				registrarFruta(o)
 			end
 			if o:IsA("Folder") or o:IsA("Model") then
@@ -1502,7 +1518,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v50"
+gui.Name = "KAB_v51"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1571,7 +1587,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.0"
+title.Text = "KAB HUB v5.1"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2425,4 +2441,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.0 cargado")
+status("KAB HUB v5.1 cargado")
