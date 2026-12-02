@@ -1,4 +1,4 @@
---// KAB HUB v5.2 · Blox Fruits · archivo único
+--// KAB HUB v5.3 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -312,6 +312,15 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 --// ---------- escaneo ----------
+local CARPETAS_NPC = { "NPCs", "Npcs", "NPC", "Npc" }
+
+local function esCarpetaNPC(nombre)
+	for _, n in ipairs(CARPETAS_NPC) do
+		if nombre == n then return true end
+	end
+	return false
+end
+
 local function esJefe(m)
 	if nombresJefe[m.Name] then return true end
 	if m:GetAttribute("IsBoss") or m:GetAttribute("RaidBoss") then return true end
@@ -328,7 +337,7 @@ local function refreshEnemies()
 	end
 	if #roots == 0 then
 		for _, o in ipairs(WS:GetChildren()) do
-			if o:IsA("Folder") then
+			if o:IsA("Folder") and not esCarpetaNPC(o.Name) then
 				local has = false
 				for _, ch in ipairs(o:GetChildren()) do
 					if ch:IsA("Model") and ch:FindFirstChildOfClass("Humanoid") then
@@ -340,11 +349,15 @@ local function refreshEnemies()
 			end
 		end
 	end
-	local excluir = { "quest", "giver", "shop", "vendor", "merchant", "alchemist", "blacksmith", "npc" }
+	local excluir = { "quest", "giver", "shop", "vendor", "merchant", "alchemist", "blacksmith", "npc", "dialogue", "talk" }
 	local function valido(m)
 		local n = string.lower(m.Name)
 		for _, w in ipairs(excluir) do
 			if string.find(n, w, 1, true) then return false end
+		end
+		for _, o in ipairs(CARPETAS_NPC) do
+			local carpeta = WS:FindFirstChild(o)
+			if carpeta and m:IsDescendantOf(carpeta) then return false end
 		end
 		return true
 	end
@@ -909,6 +922,9 @@ local CommF
 do
 	local Remotes = RS:FindFirstChild("Remotes")
 	CommF = Remotes and Remotes:FindFirstChild("CommF_")
+	if not CommF then
+		CommF = RS:FindFirstChild("CommF_", true)
+	end
 end
 
 local function invokeCommF(...)
@@ -923,7 +939,6 @@ end
 
 local Quest = {
 	estado = "",
-	pendiente = nil,
 	nombre = "",
 	nivel = 0,
 	ultimoCheck = 0,
@@ -939,12 +954,19 @@ local function questGiverCercano(pos, radio)
 	if not npcs then return nil end
 	local mejor, mejorD = nil, radio
 	for _, m in ipairs(npcs:GetChildren()) do
-		if m:IsA("Model") and string.find(string.lower(m.Name), "quest giver", 1, true) then
-			local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
-			if part then
-				local d = (part.Position - pos).Magnitude
-				if d < mejorD then
-					mejor, mejorD = m, d
+		if m:IsA("Model") then
+			local prompt = m:FindFirstChildWhichIsA("ProximityPrompt", true)
+			local n = string.lower(m.Name)
+			local esQuest = string.find(n, "quest", 1, true) ~= nil
+				or (prompt and (string.find(string.lower(prompt.ObjectText or ""), "quest", 1, true)
+					or string.find(string.lower(prompt.ActionText or ""), "quest", 1, true)))
+			if esQuest then
+				local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
+				if part then
+					local d = (part.Position - pos).Magnitude
+					if d < mejorD then
+						mejor, mejorD = m, d
+					end
 				end
 			end
 		end
@@ -980,17 +1002,70 @@ local function candidatosQuest(base)
 	return out
 end
 
-local function tomarQuest(qg, spawn)
-	if Quest.pendiente then return end
+local function buscarBotonAceptar()
+	local alternos = {}
+	for _, g in ipairs(PG:GetDescendants()) do
+		if g:IsA("TextButton") and g.Visible and g.AbsoluteSize.X > 4 then
+			local t = string.lower(g.Text)
+			if string.find(t, "accept", 1, true) or string.find(t, "aceptar", 1, true) then
+				return g
+			end
+			if string.find(t, "start", 1, true) or string.find(t, "begin", 1, true)
+				or string.find(t, "take", 1, true) then
+				table.insert(alternos, g)
+			end
+		end
+	end
+	return alternos[1]
+end
+
+local function clicEn(b)
+	local p = b.AbsolutePosition + b.AbsoluteSize * 0.5
+	pcall(function()
+		local VU = game:GetService("VirtualUser")
+		VU:CaptureController()
+		VU:ClickButton1(Vector2.new(p.X, p.Y))
+	end)
+	pcall(function()
+		VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
+		task.wait(0.03)
+		VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
+	end)
+end
+
+local function intentarQuest(qg, spawn)
 	local ahora = os.clock()
-	if ahora - Quest.ultimoIntento < 2 then return end
+	if ahora - Quest.ultimoIntento < 2.5 then return end
 	Quest.ultimoIntento = ahora
+
+	local prompt = qg:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if prompt then
+		pcall(function() fireproximityprompt(prompt) end)
+		pcall(function() prompt:InputHoldBegin() end)
+		task.delay(0.15, function()
+			pcall(function() prompt:InputHoldEnd() end)
+		end)
+		task.wait(0.5)
+		local est = invokeCommF("CheckQuest")
+		if type(est) == "string" and est ~= "Start" then
+			Quest.estado = est
+			Quest.error = "quest por prompt"
+			return
+		end
+		local b = buscarBotonAceptar()
+		if b then
+			clicEn(b)
+			task.wait(0.5)
+			est = invokeCommF("CheckQuest")
+			if type(est) == "string" then Quest.estado = est end
+			Quest.error = "quest por botón"
+			return
+		end
+	end
 
 	local base = qg.Name:gsub("%s*Quest%s*Giver%s*$", "")
 	if #base < 2 then return end
-
 	local nivel = nivelDeQuestGiver(qg) or (spawn and spawn.level) or playerLevel()
-
 	local nombres = candidatosQuest(base)
 	if spawn then
 		for _, n in ipairs(candidatosQuest(spawn.name)) do
@@ -1001,15 +1076,14 @@ local function tomarQuest(qg, spawn)
 			if not dup then table.insert(nombres, n) end
 		end
 	end
-
 	for _, nombre in ipairs(nombres) do
 		if not Quest.fallidos[normalizar(nombre)] then
-			Quest.pendiente = { nombre = nombre, nivel = nivel }
 			invokeCommF("StartQuest", nombre, nivel)
-			status("Enviando quest: " .. nombre .. " · nivel " .. tostring(nivel))
+			Quest.error = "StartQuest " .. nombre
 			return
 		end
 	end
+	Quest.error = "sin nombre válido"
 end
 
 local function questTick()
@@ -1023,20 +1097,6 @@ local function questTick()
 		Quest.ultimoCheck = ahora
 		local estado = invokeCommF("CheckQuest")
 		if type(estado) == "string" then
-			if Quest.pendiente then
-				if estado == "Ready" then
-					Quest.nombre = Quest.pendiente.nombre
-					Quest.nivel = Quest.pendiente.nivel
-					Quest.pendiente = nil
-					Quest.error = ""
-					status("Quest activa: " .. Quest.nombre)
-				elseif estado == "Start" then
-					local nombre = Quest.pendiente.nombre
-					Quest.fallidos[normalizar(nombre)] = true
-					Quest.pendiente = nil
-					Quest.error = "rechazada: " .. nombre
-				end
-			end
 			Quest.estado = estado
 			if estado == "Reward" then
 				invokeCommF("Reward")
@@ -1057,7 +1117,6 @@ local function questTick()
 	if Quest.spawnKey ~= spawn.key then
 		Quest.spawnKey = spawn.key
 		Quest.fallidos = {}
-		Quest.pendiente = nil
 	end
 
 	Farm.spawn = spawn
@@ -1069,10 +1128,19 @@ local function questTick()
 		return
 	end
 
-	if (Quest.estado == "Start" or Quest.estado == "") and not Quest.pendiente then
+	if Quest.estado == "Start" or Quest.estado == "" then
 		local qg = questGiverCercano(hrp.Position, 500)
 		if qg then
-			tomarQuest(qg, spawn)
+			local parte = qg:FindFirstChild("HumanoidRootPart") or qg:FindFirstChildWhichIsA("BasePart", true)
+			local dq = parte and (parte.Position - hrp.Position).Magnitude or 9999
+			if dq > 12 then
+				if parte then goTo(parte.Position + Vector3.new(0, 4, 0)) end
+				status(string.format("Yendo al NPC · %d m", math.floor(dq)))
+				return
+			end
+			intentarQuest(qg, spawn)
+			status("Quest: " .. tostring(Quest.estado) .. " · " .. tostring(Quest.error))
+			return
 		end
 	end
 
@@ -1697,7 +1765,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v52"
+gui.Name = "KAB_v53"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1766,7 +1834,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.2"
+title.Text = "KAB HUB v5.3"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2290,7 +2358,7 @@ local questToggle = addToggle(farmPage, "Farmeo por quest",
 			refreshSpawns()
 			Quest.spawnKey = nil
 			Quest.fallidos = {}
-			Quest.pendiente = nil
+			Quest.error = ""
 			if State.autoMin then setMinimized(true) end
 			status("Farmeo por quest activado")
 		else
@@ -2643,4 +2711,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.2 cargado")
+status("KAB HUB v5.3 cargado")
