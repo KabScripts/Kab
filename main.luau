@@ -1,4 +1,4 @@
---// KAB HUB v5.5 · Blox Fruits · archivo único
+--// KAB HUB v5.6 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -937,194 +937,238 @@ local function invokeCommF(...)
 	return nil
 end
 
-local Quest = {
-	estado = "",
-	nombre = "",
-	nivel = 0,
-	ultimoCheck = 0,
-	ultimoIntento = 0,
-	ultimoQG = 0,
-	fallidos = {},
-	recompensas = 0,
-	error = "",
-	spawnKey = nil,
-	fallos = 0,
-	rendirseHasta = 0,
+local SEA = 1
+if game.PlaceId == 4442272183 then
+	SEA = 2
+elseif game.PlaceId == 7449423635 then
+	SEA = 3
+end
+
+local function QA(sea, lv, name, idx, mob, qx, qy, qz, mx, my, mz)
+	return {
+		sea = sea,
+		lv = lv,
+		name = name,
+		idx = idx,
+		mob = mob,
+		q = Vector3.new(qx, qy, qz),
+		mon = Vector3.new(mx, my, mz),
+	}
+end
+
+local QUESTS = {
+	-- ===== SEA 1 =====
+	QA(1, 1, "BanditQuest1", 1, "Bandit", 1060.94, 16.46, 1547.78, 1038.55, 41.30, 1576.51),
+	QA(1, 10, "JungleQuest", 1, "Monkey", -1601.66, 36.85, 153.39, -1448.14, 50.85, 63.61),
+	QA(1, 15, "JungleQuest", 2, "Gorilla", -1601.66, 36.85, 153.39, -1142.65, 40.46, -515.39),
+	QA(1, 30, "BuggyQuest1", 1, "Pirate", -1140.18, 4.75, 3827.41, -1201.09, 40.63, 3857.60),
+	QA(1, 40, "BuggyQuest1", 2, "Brute", -1140.18, 4.75, 3827.41, -1387.53, 24.59, 4100.96),
+	QA(1, 60, "DesertQuest", 1, "Desert Bandit", 896.52, 6.44, 4390.15, 985.00, 16.11, 4417.91),
+	QA(1, 75, "DesertQuest", 2, "Desert Officer", 896.52, 6.44, 4390.15, 1547.15, 14.45, 4381.80),
+	QA(1, 90, "SnowQuest", 1, "Snow Bandit", 1386.81, 87.27, -1298.36, 1356.30, 105.77, -1328.24),
+	QA(1, 100, "SnowQuest", 2, "Snowman", 1386.81, 87.27, -1298.36, 1218.80, 138.01, -1488.03),
+	QA(1, 120, "MarineQuest2", 1, "Chief Petty Officer", -5035.50, 28.68, 4324.18, -4931.16, 65.79, 4121.84),
+	QA(1, 150, "SkyQuest", 1, "Sky Bandit", -4842.14, 717.70, -2623.05, -4955.64, 365.46, -2908.19),
+	QA(1, 175, "SkyQuest", 2, "Dark Master", -4842.14, 717.70, -2623.05, -5148.17, 439.05, -2332.96),
+	QA(1, 190, "JailKeeperQuest", 1, "Prisoner", 5310.61, 0.35, 474.95, 4937.32, 0.33, 649.57),
+	QA(1, 210, "JailKeeperQuest", 2, "Dangerous Prisoner", 5310.61, 0.35, 474.95, 5099.66, 0.35, 1055.76),
+	QA(1, 250, "ColosseumQuest", 1, "Toga Warrior", -1577.79, 7.42, -2984.48, -1872.52, 49.08, -2913.81),
+	QA(1, 275, "ColosseumQuest", 2, "Gladiator", -1577.79, 7.42, -2984.48, -1521.37, 81.20, -3066.31),
+	QA(1, 300, "MagmaQuest", 1, "Military Soldier", -5316.12, 12.26, 8517.00, -5369.00, 61.24, 8556.49),
+	QA(1, 325, "MagmaQuest", 2, "Military Spy", -5316.12, 12.26, 8517.00, -5787.00, 75.83, 8651.70),
+	QA(1, 375, "FishmanQuest", 1, "Fishman Warrior", 61122.65, 18.50, 1569.40, 60844.11, 98.46, 1298.40),
+	QA(1, 400, "FishmanQuest", 2, "Fishman Commando", 61122.65, 18.50, 1569.40, 61738.40, 64.21, 1433.84),
+	QA(1, 450, "SkyExp1Quest", 1, "God's Guard", -4721.86, 845.30, -1953.85, -4628.05, 866.93, -1931.24),
+	QA(1, 475, "SkyExp1Quest", 2, "Shanda", -7863.16, 5545.52, -378.42, -7685.15, 5601.08, -441.39),
+	QA(1, 525, "SkyExp2Quest", 1, "Royal Squad", -7903.38, 5635.99, -1410.92, -7654.25, 5637.11, -1407.76),
+	QA(1, 550, "SkyExp2Quest", 2, "Royal Soldier", -7903.38, 5635.99, -1410.92, -7760.41, 5679.91, -1884.81),
+	QA(1, 625, "FountainQuest", 1, "Galley Pirate", 5258.28, 38.53, 4050.04, 5557.17, 152.33, 3998.78),
+	QA(1, 650, "FountainQuest", 2, "Galley Captain", 5258.28, 38.53, 4050.04, 5677.68, 92.79, 4966.63),
+	-- ===== SEA 2 =====
+	QA(2, 700, "Area1Quest", 1, "Raider", -427.73, 73.00, 1835.94, 68.87, 93.64, 2429.68),
+	QA(2, 725, "Area1Quest", 2, "Mercenary", -427.73, 73.00, 1835.94, -864.85, 122.47, 1453.15),
+	QA(2, 775, "Area2Quest", 1, "Swan Pirate", 635.61, 73.10, 917.81, 1065.37, 137.64, 1324.38),
+	QA(2, 800, "Area2Quest", 2, "Factory Staff", 635.61, 73.10, 917.81, 533.22, 128.47, 355.63),
+	QA(2, 875, "MarineQuest3", 1, "Marine Lieutenant", -2440.99, 73.04, -3217.71, -2489.26, 84.61, -3151.88),
+	QA(2, 900, "MarineQuest3", 2, "Marine Captain", -2440.99, 73.04, -3217.71, -2335.20, 79.79, -3245.87),
+	QA(2, 950, "ZombieQuest", 1, "Zombie", -5494.34, 48.51, -794.59, -5536.50, 101.09, -835.59),
+	QA(2, 975, "ZombieQuest", 2, "Vampire", -5494.34, 48.51, -794.59, -5806.11, 16.72, -1164.44),
+	QA(2, 1000, "SnowMountainQuest", 1, "Snow Trooper", 607.06, 401.45, -5370.55, 535.21, 432.74, -5484.92),
+	QA(2, 1050, "SnowMountainQuest", 2, "Winter Warrior", 607.06, 401.45, -5370.55, 1234.44, 456.95, -5174.13),
+	QA(2, 1100, "IceSideQuest", 1, "Lab Subordinate", -6061.84, 15.93, -4902.04, -5720.56, 63.31, -4784.61),
+	QA(2, 1125, "IceSideQuest", 2, "Horned Warrior", -6061.84, 15.93, -4902.04, -6292.75, 91.18, -5502.65),
+	QA(2, 1175, "FireSideQuest", 1, "Magma Ninja", -5429.05, 15.98, -5297.96, -5461.84, 130.36, -5836.47),
+	QA(2, 1200, "FireSideQuest", 2, "Lava Pirate", -5429.05, 15.98, -5297.96, -5251.19, 55.16, -4774.41),
+	QA(2, 1250, "ShipQuest1", 1, "Ship Deckhand", 1040.29, 125.08, 32911.04, 921.12, 125.98, 33088.33),
+	QA(2, 1275, "ShipQuest1", 2, "Ship Engineer", 1040.29, 125.08, 32911.04, 886.28, 40.48, 32800.83),
+	QA(2, 1300, "ShipQuest2", 1, "Ship Steward", 971.42, 125.08, 33245.54, 943.86, 129.58, 33444.37),
+	QA(2, 1325, "ShipQuest2", 2, "Ship Officer", 971.42, 125.08, 33245.54, 955.38, 181.08, 33331.89),
+	QA(2, 1350, "FrostQuest", 1, "Arctic Warrior", 5668.14, 28.20, -6484.60, 5935.45, 77.26, -6472.76),
+	QA(2, 1375, "FrostQuest", 2, "Snow Lurker", 5668.14, 28.20, -6484.60, 5628.48, 57.57, -6618.35),
+	QA(2, 1425, "ForgottenQuest", 1, "Sea Soldier", -3054.58, 236.87, -10147.79, -3185.02, 58.79, -9663.61),
+	QA(2, 1450, "ForgottenQuest", 2, "Water Fighter", -3054.58, 236.87, -10147.79, -3262.93, 298.69, -10552.53),
+	-- ===== SEA 3 =====
+	QA(3, 1500, "PiratePortQuest", 1, "Pirate Millionaire", -289.62, 43.82, 5580.09, -435.68, 189.70, 5551.08),
+	QA(3, 1525, "PiratePortQuest", 2, "Pistol Billionaire", -289.62, 43.82, 5580.09, -236.54, 217.47, 6006.09),
+	QA(3, 1575, "AmazonQuest", 1, "Dragon Crew Warrior", 5833.11, 51.60, -1103.07, 6302.00, 104.77, -1082.61),
+	QA(3, 1600, "AmazonQuest", 2, "Dragon Crew Archer", 5833.11, 51.60, -1103.07, 6831.12, 441.77, 446.59),
+	QA(3, 1625, "AmazonQuest2", 1, "Female Islander", 5446.88, 601.63, 749.46, 5792.52, 848.14, 1084.18),
+	QA(3, 1650, "AmazonQuest2", 2, "Giant Islander", 5446.88, 601.63, 749.46, 5009.51, 664.11, -40.96),
+	QA(3, 1700, "MarineTreeIsland", 1, "Marine Commodore", 2179.99, 28.73, -6740.06, 2198.01, 128.71, -7109.50),
+	QA(3, 1725, "MarineTreeIsland", 2, "Marine Rear Admiral", 2179.99, 28.73, -6740.06, 3294.31, 385.41, -7048.63),
+	QA(3, 1775, "DeepForestIsland3", 1, "Fishman Raider", -10582.76, 331.79, -8757.67, -10553.27, 521.38, -8176.95),
+	QA(3, 1800, "DeepForestIsland3", 2, "Fishman Captain", -10583.10, 331.79, -8759.46, -10789.40, 427.19, -9131.44),
+	QA(3, 1825, "DeepForestIsland", 1, "Forest Pirate", -13232.66, 332.40, -7626.48, -13489.40, 400.30, -7770.25),
+	QA(3, 1850, "DeepForestIsland", 2, "Mythological Pirate", -13232.66, 332.40, -7626.48, -13508.62, 582.46, -6985.30),
+	QA(3, 1900, "DeepForestIsland2", 1, "Jungle Pirate", -12682.10, 390.89, -9902.12, -12267.10, 459.75, -10277.20),
+	QA(3, 1925, "DeepForestIsland2", 2, "Musketeer Pirate", -12682.10, 390.89, -9902.12, -13291.51, 520.47, -9904.64),
+	QA(3, 1975, "HauntedQuest1", 1, "Reborn Skeleton", -9480.81, 142.13, 5566.37, -8761.77, 183.43, 6168.33),
+	QA(3, 2000, "HauntedQuest1", 2, "Living Zombie", -9480.81, 142.13, 5566.37, -10103.75, 238.57, 6179.76),
+	QA(3, 2025, "HauntedQuest2", 1, "Demonic Soul", -9516.99, 178.01, 6078.47, -9712.03, 204.70, 6193.32),
+	QA(3, 2050, "HauntedQuest2", 2, "Posessed Mummy", -9516.99, 178.01, 6078.47, -9545.78, 69.62, 6339.56),
+	QA(3, 2075, "NutsIslandQuest", 1, "Peanut Scout", -2105.53, 37.25, -10195.51, -2150.59, 122.50, -10358.99),
+	QA(3, 2100, "NutsIslandQuest", 2, "Peanut President", -2105.53, 37.25, -10195.51, -2150.59, 122.50, -10358.99),
+	QA(3, 2125, "IceCreamIslandQuest", 1, "Ice Cream Chef", -819.38, 64.93, -10967.28, -789.94, 209.38, -11009.98),
+	QA(3, 2150, "IceCreamIslandQuest", 2, "Ice Cream Commander", -819.38, 64.93, -10967.28, -789.94, 209.38, -11009.98),
+	QA(3, 2200, "CakeQuest1", 1, "Cookie Crafter", -2022.30, 36.93, -12030.98, -2321.71, 36.70, -12216.79),
+	QA(3, 2225, "CakeQuest1", 2, "Cake Guard", -2022.30, 36.93, -12030.98, -1418.11, 36.67, -12255.73),
+	QA(3, 2250, "CakeQuest2", 1, "Baking Staff", -1928.32, 37.73, -12840.63, -1980.44, 36.67, -12983.84),
+	QA(3, 2275, "CakeQuest2", 2, "Head Baker", -1928.32, 37.73, -12840.63, -2251.58, 52.27, -13033.40),
+	QA(3, 2300, "ChocQuest1", 1, "Cocoa Warrior", 231.75, 23.90, -12200.29, 167.98, 26.23, -12238.87),
+	QA(3, 2325, "ChocQuest1", 2, "Chocolate Bar Battler", 231.75, 23.90, -12200.29, 701.31, 25.58, -12708.21),
+	QA(3, 2350, "ChocQuest2", 1, "Sweet Thief", 151.20, 23.89, -12774.62, -140.26, 25.58, -12652.31),
+	QA(3, 2375, "ChocQuest2", 2, "Candy Rebel", 151.20, 23.89, -12774.62, 47.92, 25.58, -13029.24),
+	QA(3, 2400, "CandyQuest1", 1, "Candy Pirate", -1149.33, 13.58, -14445.61, -1437.56, 17.15, -14385.69),
+	QA(3, 2425, "CandyQuest1", 2, "Snow Demon", -1149.33, 13.58, -14445.61, -916.22, 17.15, -14638.81),
+	QA(3, 2450, "TikiQuest1", 1, "Isle Outlaw", -16549.89, 55.69, -179.91, -16162.82, 11.69, -96.45),
+	QA(3, 2475, "TikiQuest1", 2, "Island Boy", -16549.89, 55.69, -179.91, -16357.31, 20.63, 1005.65),
+	QA(3, 2500, "TikiQuest2", 1, "Sun-kissed Warrior", -16541.02, 54.77, 1051.46, -16357.31, 20.63, 1005.65),
+	QA(3, 2525, "TikiQuest2", 2, "Isle Champion", -16541.02, 54.77, 1051.46, -16848.94, 21.69, 1041.45),
+	QA(3, 2550, "TikiQuest3", 1, "Serpent Hunter", -16665.19, 104.60, 1579.69, -16621.41, 121.41, 1290.69),
+	QA(3, 2575, "TikiQuest3", 2, "Skull Slayer", -16665.19, 104.60, 1579.69, -16811.57, 84.63, 1542.24),
 }
 
-local QuestGivers = {}
+local Quest = {
+	estado = "off",
+	fase = "tomar",
+	entry = nil,
+	ultimoIntento = 0,
+	ultimoCobro = 0,
+	fallos = 0,
+	rendirseHasta = 0,
+	recompensas = 0,
+	error = "",
+	activa = false,
+	titulo = "",
+	sinMobs = 0,
+}
 
-local function escanearQuestGivers()
-	local out = {}
-	local function revisar(c)
-		if not c then return end
-		for _, m in ipairs(c:GetChildren()) do
-			if m:IsA("Model") then
-				local n = string.lower(m.Name)
-				local prompt = m:FindFirstChildWhichIsA("ProximityPrompt", true)
-				local esQ = string.find(n, "quest", 1, true) ~= nil
-					or (prompt and (string.find(string.lower(prompt.ObjectText or ""), "quest", 1, true)
-						or string.find(string.lower(prompt.ActionText or ""), "quest", 1, true)))
-				if esQ then
-					local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
-					if part then
-						table.insert(out, { model = m, pos = part.Position })
-					end
-				end
+local function questEntryFor(nivel)
+	local mejor = nil
+	for _, e in ipairs(QUESTS) do
+		if e.sea == SEA and e.lv <= nivel then
+			if not mejor or e.lv > mejor.lv then
+				mejor = e
 			end
 		end
 	end
-	local npcs = WS:FindFirstChild("NPCs")
-	if npcs then revisar(npcs) end
-	if #out == 0 then
-		for _, o in ipairs(WS:GetChildren()) do
-			if o:IsA("Folder") or o:IsA("Model") then
-				revisar(o)
+	if not mejor then
+		for _, e in ipairs(QUESTS) do
+			if e.sea == SEA then
+				mejor = e
+				break
 			end
 		end
 	end
-	QuestGivers = out
-	Quest.ultimoQG = os.clock()
+	return mejor
 end
 
-local function questGiverDeSpawn(spawn)
-	local mejor, mejorD = nil, math.huge
-	for _, q in ipairs(QuestGivers) do
-		if q.model.Parent then
-			local d = (q.pos - spawn.pos).Magnitude
+local function questInfo()
+	local ok, activa, titulo = pcall(function()
+		local main = PG:FindFirstChild("Main")
+		local q = main and main:FindFirstChild("Quest")
+		if not q then return false, "" end
+		local txt = ""
+		local cont = q:FindFirstChild("Container")
+		local qt = cont and cont:FindFirstChild("QuestTitle")
+		local t = qt and qt:FindFirstChild("Title")
+		if t then txt = tostring(t.Text or "") end
+		return q.Enabled == true, txt
+	end)
+	if ok then return activa, titulo end
+	return false, ""
+end
+
+local function mobCoincide(nombre, mob)
+	local n = normalizar(nombre)
+	local m = normalizar(mob)
+	if m == "" then return false end
+	if string.find(n, m, 1, true) then return true end
+	if m == "posessedmummy" and string.find(n, "mummy", 1, true) then return true end
+	return false
+end
+
+local function mobCercano(mon, mob, radio)
+	local r = radio or 320
+	local mejor, mejorD = nil, r
+	for _, e in ipairs(Scan.enemies) do
+		if e.hrp.Parent and e.hum.Health > 0 and mobCoincide(e.name, mob) then
+			local d = (e.hrp.Position - mon).Magnitude
 			if d < mejorD then
-				mejor, mejorD = q, d
+				mejor, mejorD = e, d
 			end
 		end
 	end
-	return mejor, mejorD
-end
-
-local function nivelDeQuestGiver(m)
-	for _, d in ipairs(m:GetDescendants()) do
-		if d:IsA("TextLabel") then
-			local v = tonumber(d.Text:match("[Ll]evel%s*:?%s*(%d+)"))
-				or tonumber(d.Text:match("[Ll]v%.?%s*(%d+)"))
-			if v and v > 0 then return v end
-		end
-	end
-	local lv = m:FindFirstChild("Level")
-	if lv and (lv:IsA("IntValue") or lv:IsA("NumberValue")) then return lv.Value end
-	return nil
-end
-
-local function candidatosQuest(base)
-	local out = {}
-	local function add(n)
-		if not n or #n < 2 then return end
-		for _, c in ipairs(out) do
-			if c == n then return end
-		end
-		table.insert(out, n)
-	end
-	add(base)
-	add(base .. "s")
-	if base:sub(-1) == "y" then add(base:sub(1, -2) .. "ies") end
-	return out
-end
-
-local function buscarBotonAceptar()
-	local alternos = {}
-	for _, g in ipairs(PG:GetDescendants()) do
-		if g:IsA("TextButton") and g.Visible and g.AbsoluteSize.X > 4 then
-			local t = string.lower(g.Text)
-			if string.find(t, "accept", 1, true) or string.find(t, "aceptar", 1, true) then
-				return g
-			end
-			if string.find(t, "start", 1, true) or string.find(t, "begin", 1, true)
-				or string.find(t, "take", 1, true) or string.find(t, "yes", 1, true) then
-				table.insert(alternos, g)
+	if mejor then return mejor end
+	local best, bestD = nil, r
+	for _, e in ipairs(Scan.enemies) do
+		if e.hrp.Parent and e.hum.Health > 0 and not e.boss then
+			local d = (e.hrp.Position - mon).Magnitude
+			if d < bestD then
+				best, bestD = e, d
 			end
 		end
 	end
-	return alternos[1]
+	return best
 end
 
-local function clicEn(b)
-	local p = b.AbsolutePosition + b.AbsoluteSize * 0.5
-	pcall(function()
-		local VU = game:GetService("VirtualUser")
-		VU:CaptureController()
-		VU:ClickButton1(Vector2.new(p.X, p.Y))
-	end)
-	pcall(function()
-		VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
-		task.wait(0.03)
-		VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
-	end)
-end
-
-local function intentarQuest(qg, spawn)
+local function intentarTomar(entry)
 	local ahora = os.clock()
-	if ahora - Quest.ultimoIntento < 2.5 then return false end
+	if ahora - Quest.ultimoIntento < 2 then return false end
 	Quest.ultimoIntento = ahora
 
-	local prompt = qg:FindFirstChildWhichIsA("ProximityPrompt", true)
-	if prompt then
-		pcall(function() fireproximityprompt(prompt) end)
-		pcall(function() prompt:InputHoldBegin() end)
-		task.delay(0.15, function()
-			pcall(function() prompt:InputHoldEnd() end)
-		end)
-		task.wait(0.7)
-		local est = invokeCommF("CheckQuest")
-		if type(est) == "string" and est ~= "Start" then
-			Quest.estado = est
-			Quest.error = "quest por prompt"
-			return true
-		end
-		local b = buscarBotonAceptar()
-		if b then
-			clicEn(b)
-			task.wait(0.6)
-			est = invokeCommF("CheckQuest")
-			if type(est) == "string" then Quest.estado = est end
-			Quest.error = "quest por botón"
-			return true
-		end
-	end
+	invokeCommF("StartQuest", entry.name, entry.idx)
+	task.wait(0.35)
 
-	local click = qg:FindFirstChildWhichIsA("ClickDetector", true)
-	if click and type(fireclickdetector) == "function" then
-		pcall(function() fireclickdetector(click) end)
-		task.wait(0.5)
-		local est = invokeCommF("CheckQuest")
-		if type(est) == "string" and est ~= "Start" then
-			Quest.estado = est
-			Quest.error = "quest por click"
-			return true
-		end
-	end
+	local activa, titulo = questInfo()
+	Quest.activa = activa
+	Quest.titulo = titulo
 
-	local base = qg.Name:gsub("%s*Quest%s*Giver%s*$", "")
-	if #base < 2 then
-		Quest.error = "NPC sin nombre de quest"
+	if activa then
+		Quest.fase = "farmear"
+		Quest.fallos = 0
+		Quest.estado = "activa"
+		Quest.error = ""
+		Quest.sinMobs = 0
+		status("Misión tomada: " .. entry.mob)
 		return true
 	end
-	local nivel = nivelDeQuestGiver(qg) or (spawn and spawn.level) or playerLevel()
-	local nombres = candidatosQuest(base)
-	if spawn then
-		for _, n in ipairs(candidatosQuest(spawn.name)) do
-			local dup = false
-			for _, c in ipairs(nombres) do
-				if c == n then dup = true break end
-			end
-			if not dup then table.insert(nombres, n) end
-		end
+
+	Quest.fallos = Quest.fallos + 1
+	Quest.error = string.format("%s #%d", entry.name, entry.idx)
+	return false
+end
+
+local function intentarCobrar(entry)
+	local ahora = os.clock()
+	if ahora - Quest.ultimoCobro < 3 then return false end
+	Quest.ultimoCobro = ahora
+	local r = invokeCommF("Reward", entry.name, entry.idx)
+	if r == nil then
+		r = invokeCommF("Reward")
 	end
-	for _, nombre in ipairs(nombres) do
-		if not Quest.fallidos[normalizar(nombre)] then
-			invokeCommF("StartQuest", nombre, nivel)
-			Quest.error = "StartQuest " .. nombre
-			return true
-		end
-	end
-	Quest.error = "sin nombre válido"
+	Quest.recompensas = Quest.recompensas + 1
+	status("Recompensa cobrada · total " .. Quest.recompensas)
 	return true
 end
 
@@ -1135,79 +1179,94 @@ local function questTick()
 
 	local ahora = os.clock()
 
-	if ahora - Quest.ultimoQG > 15 then
-		escanearQuestGivers()
-	end
-
-	if ahora - Quest.ultimoCheck > 1.5 then
-		Quest.ultimoCheck = ahora
-		local estado = invokeCommF("CheckQuest")
-		if type(estado) == "string" then
-			Quest.estado = estado
-			if estado == "Reward" then
-				invokeCommF("Reward")
-				Quest.recompensas = Quest.recompensas + 1
-				status("Recompensa cobrada · total " .. Quest.recompensas)
-			end
-		else
-			Quest.error = "CommF_ no responde"
-		end
-	end
-
-	local spawn = nil
-	if Quest.estado == "Ready" and Quest.spawnKey then
-		for _, s in ipairs(Scan.spawns) do
-			if s.key == Quest.spawnKey then
-				spawn = s
-				break
-			end
-		end
-	end
-	if not spawn then
-		spawn = pickSpawn()
-	end
-	if not spawn then
-		status("Sin spawns válidos · revisa Diagnóstico")
+	if ahora < Quest.rendirseHasta then
+		Quest.estado = "sin misión"
+		farmTick()
 		return
 	end
 
-	if Quest.spawnKey ~= spawn.key then
-		Quest.spawnKey = spawn.key
-		Quest.fallidos = {}
-		Quest.error = ""
+	local entry = questEntryFor(playerLevel())
+	if not entry then
+		Quest.estado = "sin tabla"
+		farmTick()
+		return
+	end
+
+	if Quest.entry ~= entry then
+		Quest.entry = entry
+		Quest.fase = "tomar"
 		Quest.fallos = 0
+		Quest.sinMobs = 0
 	end
 
-	Farm.spawn = spawn
+	local activa, titulo = questInfo()
+	Quest.activa = activa
+	Quest.titulo = titulo
 
-	if Quest.estado ~= "Ready" and ahora >= Quest.rendirseHasta then
-		local qg, dq = questGiverDeSpawn(spawn)
-		if qg then
-			local d = (qg.pos - hrp.Position).Magnitude
-			if d > 10 then
-				goTo(qg.pos + Vector3.new(0, 4, 0))
-				status(string.format("Yendo al quest giver · %d m", math.floor(d)))
-				return
-			end
-			if intentarQuest(qg.model, spawn) then
-				if Quest.estado == "Ready" then
-					status("Quest activa · farmeando")
-				else
-					Quest.fallos = Quest.fallos + 1
-					if Quest.fallos >= 4 then
-						Quest.rendirseHasta = ahora + 60
-						Quest.fallos = 0
-						status("Quest no disponible · farmeando mobs")
-					else
-						status(string.format("Quest: %s · %s", tostring(Quest.estado), tostring(Quest.error)))
-						return
-					end
-				end
-			end
+	if activa and Quest.fase ~= "farmear" then
+		Quest.fase = "farmear"
+		Quest.estado = "activa"
+	end
+
+	if Quest.fase == "farmear" then
+		if not activa then
+			intentarCobrar(entry)
+			Quest.fase = "tomar"
+			Quest.estado = "cobrada"
+			Quest.sinMobs = 0
+			return
 		end
+
+		Quest.estado = "activa"
+
+		local objetivo = mobCercano(entry.mon, entry.mob, 320)
+		if objetivo then
+			Quest.sinMobs = 0
+			engage(objetivo, true)
+			status(string.format("Quest %s · %s · HP %d", entry.mob, objetivo.name,
+				math.floor(objetivo.hum.Health)))
+			return
+		end
+
+		Quest.sinMobs = Quest.sinMobs + 1
+
+		local d = (entry.mon - hrp.Position).Magnitude
+		if d > 90 then
+			goToGround(entry.mon)
+			status(string.format("Quest %s · yendo al área · %d m", entry.mob, math.floor(d)))
+		else
+			goTo(entry.mon + Vector3.new(0, 14, 0))
+			status(string.format("Quest %s · esperando mobs", entry.mob))
+		end
+
+		if Quest.sinMobs > 12 and ahora - Quest.ultimoCobro > 10 then
+			intentarCobrar(entry)
+			Quest.fase = "tomar"
+			Quest.estado = "cobrada"
+			Quest.sinMobs = 0
+		end
+		return
 	end
 
-	farmTick()
+	local dq = (entry.q - hrp.Position).Magnitude
+	if dq > 14 then
+		goToGround(entry.q)
+		status(string.format("Quest %s · yendo al NPC · %d m", entry.mob, math.floor(dq)))
+		return
+	end
+
+	goTo(entry.q + Vector3.new(0, 6, 0))
+	if intentarTomar(entry) then return end
+
+	if Quest.fallos >= 4 then
+		Quest.rendirseHasta = ahora + 45
+		Quest.fallos = 0
+		Quest.estado = "rechazada"
+		status("No acepta la misión · farmeando igual 45 s")
+		return
+	end
+
+	status(string.format("Pidiendo misión %s #%d · intento %d", entry.name, entry.idx, Quest.fallos))
 end
 
 --// ---------- cofres ----------
@@ -1828,7 +1887,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v55"
+gui.Name = "KAB_v56"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1897,7 +1956,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.5"
+title.Text = "KAB HUB v5.6"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2403,17 +2462,21 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 			State.mode = "farm"
 			startFly()
 			refreshSpawns()
-			escanearQuestGivers()
-			Quest.spawnKey = nil
-			Quest.fallidos = {}
-			Quest.error = ""
+			Quest.entry = nil
+			Quest.fase = "tomar"
 			Quest.fallos = 0
+			Quest.sinMobs = 0
 			Quest.rendirseHasta = 0
+			Quest.ultimoIntento = 0
+			Quest.ultimoCobro = 0
+			Quest.error = ""
+			Quest.estado = "iniciando"
 			if State.autoMin then setMinimized(true) end
 			status("Farmeo activado")
 		else
 			if State.mode == "farm" then State.mode = nil end
 			Combat.enRango = false
+			Quest.estado = "off"
 			status("Farmeo apagado")
 		end
 	end)
@@ -2589,7 +2652,7 @@ addToggle(setPage, "Usar habilidades Z/X/C/V",
 	function(v) State.skills = v end)
 addHeader(setPage, "DIAGNÓSTICO")
 local diagLabel = Instance.new("TextLabel")
-diagLabel.Size = UDim2.new(1, 0, 0, 230)
+diagLabel.Size = UDim2.new(1, 0, 0, 250)
 diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 diagLabel.BorderSizePixel = 0
 diagLabel.Text = "midiendo..."
@@ -2711,12 +2774,13 @@ local function tick()
 			end
 		end
 		diagLabel.Text = string.format(
-			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nCommF: %s\nGUI: %s\nRemotos: %s\nVuelo: %s\nError: %s",
-			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, contarCofres(),
+			"Nivel: %s\nMar: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nMisión: %s\nTracker: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			tostring(playerLevel()), tostring(SEA), #Scan.enemies, #Scan.spawns, contarCofres(),
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
-			(Quest.estado ~= "" and Quest.estado or "-"),
+			tostring(Quest.estado),
+			(Quest.entry and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob) or "-"),
+			(Quest.titulo ~= "" and Quest.titulo or "-"),
 			CommF and "OK" or "FALTA",
-			(#textos > 0 and table.concat(textos, "|") or "-"),
 			(regAtk and regHit) and "OK" or "FALTAN",
 			Fly.on and "activo" or "off",
 			lastError
@@ -2745,6 +2809,8 @@ LP.CharacterAdded:Connect(function()
 	end
 	Combat.enRango = false
 	Combat.lastAtk = 0
+	Quest.fase = "tomar"
+	Quest.fallos = 0
 	if State.mode then startFly() end
 end)
 
@@ -2769,4 +2835,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.5 cargado")
+status("KAB HUB v5.6 cargado")
