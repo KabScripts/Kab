@@ -1,4 +1,4 @@
---// KAB HUB v5.3 · Blox Fruits · archivo único
+--// KAB HUB v5.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -943,35 +943,59 @@ local Quest = {
 	nivel = 0,
 	ultimoCheck = 0,
 	ultimoIntento = 0,
+	ultimoQG = 0,
 	fallidos = {},
 	recompensas = 0,
 	error = "",
 	spawnKey = nil,
 }
 
-local function questGiverCercano(pos, radio)
-	local npcs = WS:FindFirstChild("NPCs")
-	if not npcs then return nil end
-	local mejor, mejorD = nil, radio
-	for _, m in ipairs(npcs:GetChildren()) do
-		if m:IsA("Model") then
-			local prompt = m:FindFirstChildWhichIsA("ProximityPrompt", true)
-			local n = string.lower(m.Name)
-			local esQuest = string.find(n, "quest", 1, true) ~= nil
-				or (prompt and (string.find(string.lower(prompt.ObjectText or ""), "quest", 1, true)
-					or string.find(string.lower(prompt.ActionText or ""), "quest", 1, true)))
-			if esQuest then
-				local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
-				if part then
-					local d = (part.Position - pos).Magnitude
-					if d < mejorD then
-						mejor, mejorD = m, d
+local QuestGivers = {}
+
+local function escanearQuestGivers()
+	local out = {}
+	local function revisar(c)
+		if not c then return end
+		for _, m in ipairs(c:GetChildren()) do
+			if m:IsA("Model") then
+				local n = string.lower(m.Name)
+				local prompt = m:FindFirstChildWhichIsA("ProximityPrompt", true)
+				local esQ = string.find(n, "quest", 1, true) ~= nil
+					or (prompt and (string.find(string.lower(prompt.ObjectText or ""), "quest", 1, true)
+						or string.find(string.lower(prompt.ActionText or ""), "quest", 1, true)))
+				if esQ then
+					local part = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
+					if part then
+						table.insert(out, { model = m, pos = part.Position })
 					end
 				end
 			end
 		end
 	end
-	return mejor
+	local npcs = WS:FindFirstChild("NPCs")
+	if npcs then revisar(npcs) end
+	if #out == 0 then
+		for _, o in ipairs(WS:GetChildren()) do
+			if o:IsA("Folder") or o:IsA("Model") then
+				revisar(o)
+			end
+		end
+	end
+	QuestGivers = out
+	Quest.ultimoQG = os.clock()
+end
+
+local function questGiverDeSpawn(spawn)
+	local mejor, mejorD = nil, math.huge
+	for _, q in ipairs(QuestGivers) do
+		if q.model.Parent then
+			local d = (q.pos - spawn.pos).Magnitude
+			if d < mejorD then
+				mejor, mejorD = q, d
+			end
+		end
+	end
+	return mejor, mejorD
 end
 
 local function nivelDeQuestGiver(m)
@@ -1063,8 +1087,23 @@ local function intentarQuest(qg, spawn)
 		end
 	end
 
+	local click = qg:FindFirstChildWhichIsA("ClickDetector", true)
+	if click and type(fireclickdetector) == "function" then
+		pcall(function() fireclickdetector(click) end)
+		task.wait(0.4)
+		local est = invokeCommF("CheckQuest")
+		if type(est) == "string" and est ~= "Start" then
+			Quest.estado = est
+			Quest.error = "quest por click"
+			return
+		end
+	end
+
 	local base = qg.Name:gsub("%s*Quest%s*Giver%s*$", "")
-	if #base < 2 then return end
+	if #base < 2 then
+		Quest.error = "NPC sin nombre de quest"
+		return
+	end
 	local nivel = nivelDeQuestGiver(qg) or (spawn and spawn.level) or playerLevel()
 	local nombres = candidatosQuest(base)
 	if spawn then
@@ -1093,6 +1132,10 @@ local function questTick()
 
 	local ahora = os.clock()
 
+	if ahora - Quest.ultimoQG > 15 then
+		escanearQuestGivers()
+	end
+
 	if ahora - Quest.ultimoCheck > 1.5 then
 		Quest.ultimoCheck = ahora
 		local estado = invokeCommF("CheckQuest")
@@ -1108,7 +1151,18 @@ local function questTick()
 		end
 	end
 
-	local spawn = pickSpawn()
+	local spawn = nil
+	if Quest.estado == "Ready" and Quest.spawnKey then
+		for _, s in ipairs(Scan.spawns) do
+			if s.key == Quest.spawnKey then
+				spawn = s
+				break
+			end
+		end
+	end
+	if not spawn then
+		spawn = pickSpawn()
+	end
 	if not spawn then
 		status("Sin spawns válidos · revisa Diagnóstico")
 		return
@@ -1117,28 +1171,21 @@ local function questTick()
 	if Quest.spawnKey ~= spawn.key then
 		Quest.spawnKey = spawn.key
 		Quest.fallidos = {}
+		Quest.error = ""
 	end
 
 	Farm.spawn = spawn
 
-	local dSpawn = (spawn.pos - hrp.Position).Magnitude
-	if dSpawn > 70 then
-		goToGround(spawn.pos)
-		status(string.format("Yendo a %s [%d] · %d m", spawn.name, spawn.level, math.floor(dSpawn)))
-		return
-	end
-
-	if Quest.estado == "Start" or Quest.estado == "" then
-		local qg = questGiverCercano(hrp.Position, 500)
+	if Quest.estado ~= "Ready" then
+		local qg, dq = questGiverDeSpawn(spawn)
 		if qg then
-			local parte = qg:FindFirstChild("HumanoidRootPart") or qg:FindFirstChildWhichIsA("BasePart", true)
-			local dq = parte and (parte.Position - hrp.Position).Magnitude or 9999
-			if dq > 12 then
-				if parte then goTo(parte.Position + Vector3.new(0, 4, 0)) end
-				status(string.format("Yendo al NPC · %d m", math.floor(dq)))
+			local d = (qg.pos - hrp.Position).Magnitude
+			if d > 10 then
+				goTo(qg.pos + Vector3.new(0, 4, 0))
+				status(string.format("Yendo al quest giver · %d m", math.floor(d)))
 				return
 			end
-			intentarQuest(qg, spawn)
+			intentarQuest(qg.model, spawn)
 			status("Quest: " .. tostring(Quest.estado) .. " · " .. tostring(Quest.error))
 			return
 		end
@@ -1765,7 +1812,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v53"
+gui.Name = "KAB_v54"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1834,7 +1881,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.3"
+title.Text = "KAB HUB v5.4"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2334,37 +2381,22 @@ weaponDrop.OnSelect = function(_, text)
 end
 addHeader(farmPage, "FARMEO")
 local farmToggle = addToggle(farmPage, "Farmeo automático",
-	"Mata mobs de tu nivel y agrupa a todos los de la zona.",
+	"Va a la isla de tu nivel, toma la misión sola, mata los mobs y cobra.",
 	function(v)
 		if v then
 			State.mode = "farm"
 			startFly()
+			refreshSpawns()
+			escanearQuestGivers()
+			Quest.spawnKey = nil
+			Quest.fallidos = {}
+			Quest.error = ""
 			if State.autoMin then setMinimized(true) end
 			status("Farmeo activado")
 		else
 			if State.mode == "farm" then State.mode = nil end
 			Combat.enRango = false
 			status("Farmeo apagado")
-		end
-	end)
-
-addHeader(farmPage, "AUTO QUEST")
-local questToggle = addToggle(farmPage, "Farmeo por quest",
-	"Vuela a la isla de tu nivel, toma la misión sola y farmea hasta subir.",
-	function(v)
-		if v then
-			State.mode = "quest"
-			startFly()
-			refreshSpawns()
-			Quest.spawnKey = nil
-			Quest.fallidos = {}
-			Quest.error = ""
-			if State.autoMin then setMinimized(true) end
-			status("Farmeo por quest activado")
-		else
-			if State.mode == "quest" then State.mode = nil end
-			Combat.enRango = false
-			status("Farmeo por quest apagado")
 		end
 	end)
 
@@ -2558,7 +2590,7 @@ selectTab("Farmeo")
 task.spawn(function()
 	while running do
 		task.wait(CONFIG.AtaqueCada)
-		if Combat.enRango and (State.mode == "farm" or State.mode == "boss" or State.mode == "quest") then
+		if Combat.enRango and (State.mode == "farm" or State.mode == "boss") then
 			local _, hrp = getChar()
 			if hrp then
 				atacarZona(hrp.Position, CONFIG.RadioAtaque)
@@ -2634,8 +2666,6 @@ local function tick()
 	if State.esp or State.espIslas then pcall(updateESP) end
 
 	if State.mode == "farm" then
-		pcall(farmTick)
-	elseif State.mode == "quest" then
 		pcall(questTick)
 	elseif State.mode == "boss" then
 		pcall(bossTick)
@@ -2711,4 +2741,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.3 cargado")
+status("KAB HUB v5.4 cargado")
