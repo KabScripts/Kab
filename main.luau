@@ -1,4 +1,4 @@
---// KAB HUB v4.7 · Blox Fruits · archivo único
+--// KAB HUB v4.9 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -867,7 +867,7 @@ local function mejorCofre(hrp)
 end
 
 local function abrirCofre(e)
-	local _, hrp = getChar()
+	local c, hrp = getChar()
 	if not hrp then return end
 
 	local prompt = e.prompt or e.model:FindFirstChildWhichIsA("ProximityPrompt", true)
@@ -899,8 +899,10 @@ local function abrirCofre(e)
 		end
 		for _, p in ipairs(partes) do
 			pcall(function() firetouchinterest(hrp, p, 0) end)
-			task.wait(0.03)
+			pcall(function() firetouchinterest(p, hrp, 0) end)
+			task.wait(0.02)
 			pcall(function() firetouchinterest(hrp, p, 1) end)
+			pcall(function() firetouchinterest(p, hrp, 1) end)
 		end
 	end
 
@@ -1008,8 +1010,8 @@ local function chestTick()
 		return
 	end
 
-	if d3 > 6 then
-		goTo(pos + Vector3.new(0, 5, 0))
+	if d3 > 5 then
+		goTo(pos + Vector3.new(0, 2, 0))
 		status(string.format("%s · %d m", e.model.Name, math.floor(d3)))
 		return
 	end
@@ -1017,11 +1019,25 @@ local function chestTick()
 	Cofre.intentos = Cofre.intentos + 1
 	local prompt = abrirCofre(e)
 	status(string.format("Abriendo %s · intento %d", e.model.Name, Cofre.intentos))
-	task.wait(0.3)
+	task.wait(0.4)
 
 	local abierto = false
 	if not e.model.Parent then abierto = true end
 	if prompt and prompt.Enabled == false then abierto = true end
+
+	if not abierto and Cofre.intentos <= 2 then
+		local c2, hrp2 = getChar()
+		if hrp2 then
+			hrp2.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0))
+			Fly.pos = hrp2.Position
+			Fly.vel = Vector3.zero
+		end
+		task.wait(0.12)
+		prompt = abrirCofre(e)
+		task.wait(0.4)
+		if not e.model.Parent then abierto = true end
+		if prompt and prompt.Enabled == false then abierto = true end
+	end
 
 	if abierto then
 		marcarHecho(e)
@@ -1292,7 +1308,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v47"
+gui.Name = "KAB_v49"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -1322,13 +1338,25 @@ local mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
 local main = Instance.new("Frame")
 main.Size = UDim2.fromOffset(mainW, mainH)
-main.Position = UDim2.fromScale(0.5, 0.5)
-main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.AnchorPoint = Vector2.new(0, 0)
+main.Position = UDim2.fromOffset(
+	math.max(4, math.floor((camVp.X - mainW) / 2)),
+	math.max(4, math.floor((camVp.Y - mainH) / 2))
+)
 main.BackgroundColor3 = COL.bg
 main.BorderSizePixel = 0
 main.Parent = gui
 corner(main, 14)
 stroke(main, COL.accent, 1.4, 0.25)
+
+local function clampPanel(w, h)
+	local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+	w = w or main.AbsoluteSize.X
+	h = h or main.AbsoluteSize.Y
+	local x = math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w))
+	local y = math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
+	main.Position = UDim2.fromOffset(x, y)
+end
 
 local header = Instance.new("Frame")
 header.Size = UDim2.new(1, 0, 0, 42)
@@ -1337,15 +1365,24 @@ header.BorderSizePixel = 0
 header.Parent = main
 corner(header, 14)
 
+local dragBar = Instance.new("TextButton")
+dragBar.Size = UDim2.new(1, -84, 1, 0)
+dragBar.BackgroundTransparency = 1
+dragBar.Text = ""
+dragBar.AutoButtonColor = false
+dragBar.ZIndex = 1
+dragBar.Parent = header
+
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v4.7"
+title.Text = "KAB HUB v4.9"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
 title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 2
 title.Parent = header
 
 local closeBtn = Instance.new("TextButton")
@@ -1358,6 +1395,7 @@ closeBtn.TextColor3 = COL.text
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 13
 closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 3
 closeBtn.Parent = header
 corner(closeBtn, 8)
 
@@ -1371,6 +1409,7 @@ minBtn.TextColor3 = COL.text
 minBtn.Font = Enum.Font.GothamBold
 minBtn.TextSize = 18
 minBtn.AutoButtonColor = false
+minBtn.ZIndex = 3
 minBtn.Parent = header
 corner(minBtn, 8)
 
@@ -1423,6 +1462,114 @@ status = function(t)
 		statusLabel.Text = tostring(t)
 	end
 end
+
+--// ---------- modal de cierre ----------
+local modal = Instance.new("Frame")
+modal.Name = "KAB_Modal"
+modal.Size = UDim2.fromScale(1, 1)
+modal.BackgroundColor3 = Color3.new(0, 0, 0)
+modal.BackgroundTransparency = 0.45
+modal.BorderSizePixel = 0
+modal.Visible = false
+modal.Active = true
+modal.ZIndex = 60
+modal.Parent = gui
+
+local mbox = Instance.new("Frame")
+mbox.Size = UDim2.fromOffset(320, 160)
+mbox.AnchorPoint = Vector2.new(0.5, 0.5)
+mbox.Position = UDim2.fromScale(0.5, 0.5)
+mbox.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+mbox.BorderSizePixel = 0
+mbox.ZIndex = 61
+mbox.Parent = modal
+corner(mbox, 12)
+stroke(mbox, COL.accent, 1.2, 0.3)
+
+local mtext = Instance.new("TextLabel")
+mtext.Size = UDim2.new(1, -32, 0, 76)
+mtext.Position = UDim2.fromOffset(16, 14)
+mtext.BackgroundTransparency = 1
+mtext.Text = "¿Estás seguro que deseas eliminar el script de la pantalla?"
+mtext.TextColor3 = COL.text
+mtext.Font = Enum.Font.GothamSemibold
+mtext.TextSize = 14
+mtext.TextWrapped = true
+mtext.TextXAlignment = Enum.TextXAlignment.Center
+mtext.ZIndex = 62
+mtext.Parent = mbox
+
+local siBtn = Instance.new("TextButton")
+siBtn.Size = UDim2.new(0.5, -24, 0, 40)
+siBtn.Position = UDim2.new(0, 16, 1, -54)
+siBtn.BackgroundColor3 = COL.red
+siBtn.Text = "Confirmar"
+siBtn.TextColor3 = COL.text
+siBtn.Font = Enum.Font.GothamBold
+siBtn.TextSize = 14
+siBtn.AutoButtonColor = false
+siBtn.ZIndex = 62
+siBtn.Parent = mbox
+corner(siBtn, 8)
+
+local noBtn = Instance.new("TextButton")
+noBtn.Size = UDim2.new(0.5, -24, 0, 40)
+noBtn.Position = UDim2.new(0.5, 8, 1, -54)
+noBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 78)
+noBtn.Text = "Cancelar"
+noBtn.TextColor3 = COL.text
+noBtn.Font = Enum.Font.GothamBold
+noBtn.TextSize = 14
+noBtn.AutoButtonColor = false
+noBtn.ZIndex = 62
+noBtn.Parent = mbox
+corner(noBtn, 8)
+
+local function mostrarModal(v)
+	modal.Visible = v and true or false
+end
+
+siBtn.MouseButton1Click:Connect(function()
+	if getgenv().KAB_Unload then getgenv().KAB_Unload() end
+end)
+
+noBtn.MouseButton1Click:Connect(function()
+	mostrarModal(false)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	mostrarModal(true)
+end)
+
+--// ---------- arrastrar ----------
+local dragging, dragStart, startPos = false, nil, nil
+dragBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if not dragging or not dragStart then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+		local d = input.Position - dragStart
+		local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+		local w = main.AbsoluteSize.X
+		local h = main.AbsoluteSize.Y
+		local x = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - w))
+		local y = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - h))
+		main.Position = UDim2.fromOffset(x, y)
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
 
 local pages, tabButtons = {}, {}
 local activeTab = nil
@@ -1801,7 +1948,7 @@ local infoCofres = Instance.new("TextLabel")
 infoCofres.Size = UDim2.new(1, 0, 0, 54)
 infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 infoCofres.BorderSizePixel = 0
-infoCofres.Text = "Solo cofres reales (Chest/Cofre). Las cajas y barriles quedan excluidos."
+infoCofres.Text = "Solo cofres reales (Chest/Cofre). Si un cofre no responde al primer toque, se pega a él y reintenta."
 infoCofres.TextColor3 = COL.dim
 infoCofres.Font = Enum.Font.Gotham
 infoCofres.TextSize = 10
@@ -1900,32 +2047,6 @@ diagLabel.Parent = setPage
 corner(diagLabel, 6)
 
 selectTab("Farmeo")
-
---// ---------- arrastrar ----------
-local dragging, dragStart, startPos = false, nil, nil
-header.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPos = main.Position
-	end
-end)
-UIS.InputChanged:Connect(function(input)
-	if not dragging or not dragStart then return end
-	if input.UserInputType == Enum.UserInputType.MouseMovement
-		or input.UserInputType == Enum.UserInputType.Touch then
-		local d = input.Position - dragStart
-		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
-			startPos.Y.Scale, startPos.Y.Offset + d.Y)
-	end
-end)
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-	end
-end)
 
 --// ---------- atacante ----------
 task.spawn(function()
@@ -2056,11 +2177,7 @@ LP.CharacterAdded:Connect(function()
 	if State.mode then startFly() end
 end)
 
---// ---------- cerrar ----------
-closeBtn.MouseButton1Click:Connect(function()
-	if getgenv().KAB_Unload then getgenv().KAB_Unload() end
-end)
-
+--// ---------- minimizar / cerrar ----------
 local minimized = false
 setMinimized = function(v)
 	minimized = v and true or false
@@ -2069,6 +2186,7 @@ setMinimized = function(v)
 	statusLabel.Visible = not minimized
 	main.Size = minimized and UDim2.fromOffset(mainW, 42) or UDim2.fromOffset(mainW, mainH)
 	minBtn.Text = minimized and "+" or "-"
+	clampPanel(mainW, minimized and 42 or mainH)
 end
 minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 
@@ -2080,4 +2198,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v4.7 cargado")
+status("KAB HUB v4.9 cargado")
