@@ -1,4 +1,4 @@
---// KAB HUB v5.8 · Blox Fruits · archivo único
+--// KAB HUB v5.9 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -1060,6 +1060,8 @@ local Quest = {
 	total = 0,
 	contador = -1,
 	contadorAt = 0,
+	gracia = 0,
+	texto = "",
 }
 
 local function puntajeMob(n, m)
@@ -1105,22 +1107,22 @@ local function elegirObjetivoQuest()
 end
 
 local function trackerDatos()
-	local ok, activa, actual, total = pcall(function()
+	local ok, activa, actual, total, texto = pcall(function()
 		local main = PG:FindFirstChild("Main")
 		local q = main and main:FindFirstChild("Quest")
-		if not q then return false, 0, 0 end
-		if not q.Enabled then return false, 0, 0 end
-		local texto = ""
+		if not q then return false, 0, 0, "" end
+		if not q.Enabled then return false, 0, 0, "" end
+		local txt = ""
 		for _, d in ipairs(q:GetDescendants()) do
 			if d:IsA("TextLabel") then
-				texto = texto .. " " .. tostring(d.Text)
+				txt = txt .. " " .. tostring(d.Text)
 			end
 		end
-		local a, b = string.match(texto, "%((%d+)%s*/%s*(%d+)%)")
-		return true, tonumber(a) or 0, tonumber(b) or 0
+		local a, b = string.match(txt, "%((%d+)%s*/%s*(%d+)%)")
+		return true, tonumber(a) or 0, tonumber(b) or 0, txt
 	end)
-	if ok then return activa, actual, total end
-	return false, 0, 0
+	if ok then return activa, actual, total, texto end
+	return false, 0, 0, ""
 end
 
 local function promptCerca(pos, radio)
@@ -1157,7 +1159,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v58" then return true end
+		if p.Name == "KAB_v59" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1240,10 +1242,11 @@ local function questTick()
 		Quest.fallos = 0
 		Quest.contador = -1
 		Quest.contadorAt = ahora
+		Quest.gracia = 0
 	end
 
-	local activa, actual, total = trackerDatos()
-	Quest.actual, Quest.total = actual, total
+	local activa, actual, total, texto = trackerDatos()
+	Quest.actual, Quest.total, Quest.texto = actual, total, texto
 
 	if actual ~= Quest.contador then
 		Quest.contador = actual
@@ -1251,13 +1254,19 @@ local function questTick()
 	end
 
 	if Quest.fase == "farmear" then
-		if not activa or (total > 0 and actual >= total) then
+		if total > 0 and actual >= total then
 			Quest.fase = "cobrar"
 			Quest.confirmada = nil
-		elseif ahora - Quest.contadorAt > 45 then
-			Quest.fase = "tomar"
-			Quest.confirmada = nil
-			Quest.contadorAt = ahora
+		elseif ahora > Quest.gracia then
+			if not activa then
+				Quest.fase = "cobrar"
+				Quest.confirmada = nil
+			elseif ahora - Quest.contadorAt > 60 then
+				Quest.fase = "tomar"
+				Quest.confirmada = nil
+				Quest.contadorAt = ahora
+				Quest.gracia = ahora + 12
+			end
 		end
 	end
 
@@ -1297,6 +1306,7 @@ local function questTick()
 				Quest.fallos = 0
 				Quest.estado = "activa"
 				Quest.contadorAt = os.clock()
+				Quest.gracia = os.clock() + 12
 				status("Misión tomada: " .. entry.mob)
 			else
 				Quest.fallos = Quest.fallos + 1
@@ -1327,6 +1337,7 @@ local function questTick()
 			Quest.confirmada = nil
 			Quest.contador = -1
 			Quest.contadorAt = os.clock()
+			Quest.gracia = 0
 			status("Recompensa cobrada · total " .. Quest.recompensas)
 		end
 		return
@@ -1335,6 +1346,10 @@ local function questTick()
 	Quest.estado = string.format("activa %d/%d", actual, total)
 
 	local objetivo = mobCercano(spawn.pos, entry.mobN, 300)
+	if not objetivo then
+		objetivo = mobCercano(hrp.Position, entry.mobN, 800)
+	end
+
 	if objetivo then
 		engage(objetivo, true)
 		status(string.format("%s %d/%d · %s HP %d", entry.mob, actual, total,
@@ -1970,7 +1985,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v58"
+gui.Name = "KAB_v59"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -2039,7 +2054,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v5.8"
+title.Text = "KAB HUB v5.9"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2556,6 +2571,7 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 			Quest.ultimoCobro = 0
 			Quest.contador = -1
 			Quest.contadorAt = os.clock()
+			Quest.gracia = 0
 			Quest.error = ""
 			Quest.estado = "iniciando"
 			if State.autoMin then setMinimized(true) end
@@ -2739,7 +2755,7 @@ addToggle(setPage, "Usar habilidades Z/X/C/V",
 	function(v) State.skills = v end)
 addHeader(setPage, "DIAGNÓSTICO")
 local diagLabel = Instance.new("TextLabel")
-diagLabel.Size = UDim2.new(1, 0, 0, 250)
+diagLabel.Size = UDim2.new(1, 0, 0, 270)
 diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
 diagLabel.BorderSizePixel = 0
 diagLabel.Text = "midiendo..."
@@ -2857,15 +2873,19 @@ local function tick()
 				npcD = string.format("%d m", math.floor((Quest.entry.q - h.Position).Magnitude))
 			end
 		end
+		local txt = Quest.texto
+		if #txt > 60 then txt = string.sub(txt, 1, 60) .. "..." end
 		diagLabel.Text = string.format(
-			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nMisión: %s\nProgreso: %d/%d\nFase: %s\nNPC: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nQuest: %s\nMisión: %s\nProgreso: %d/%d\nFase: %s\nGracia: %d s\nNPC: %s\nTracker: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
 			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, contarCofres(),
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
 			tostring(Quest.estado),
 			(Quest.entry and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob) or "-"),
 			Quest.actual, Quest.total,
 			tostring(Quest.fase),
+			math.max(0, math.floor(Quest.gracia - now)),
 			npcD,
+			(txt ~= "" and txt or "-"),
 			CommF and "OK" or "FALTA",
 			(regAtk and regHit) and "OK" or "FALTAN",
 			Fly.on and "activo" or "off",
@@ -2900,6 +2920,7 @@ LP.CharacterAdded:Connect(function()
 	Quest.fallos = 0
 	Quest.contador = -1
 	Quest.contadorAt = os.clock()
+	Quest.gracia = 0
 	if State.mode then startFly() end
 end)
 
@@ -2924,4 +2945,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v5.8 cargado")
+status("KAB HUB v5.9 cargado")
