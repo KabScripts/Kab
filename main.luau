@@ -1,4 +1,4 @@
---// KAB HUB v6.2 · Blox Fruits · archivo único
+--// KAB HUB v6.3 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -718,16 +718,18 @@ local function golpe(parte)
 	return true
 end
 
-local function atacarZona(pos, radio)
+local function atacarZona(pos, radio, filtro)
 	if not pos then return 0 end
 	local n = 0
 	for _, e in ipairs(Scan.enemies) do
 		if e.hrp.Parent and e.hum.Health > 0 then
-			if (e.hrp.Position - pos).Magnitude <= radio then
-				local parte = e.model:FindFirstChild("Head") or e.hrp
-				if golpe(parte) then
-					n = n + 1
-					if n >= 8 then break end
+			if not filtro or puntajeMob(e.nameN, filtro) > 0 then
+				if (e.hrp.Position - pos).Magnitude <= radio then
+					local parte = e.model:FindFirstChild("Head") or e.hrp
+					if golpe(parte) then
+						n = n + 1
+						if n >= 8 then break end
+					end
 				end
 			end
 		end
@@ -810,24 +812,30 @@ local function engage(e, solo)
 end
 
 --// ---------- bajas ----------
-local Bajas = { n = 0, vistos = setmetatable({}, { __mode = "k" }) }
+-- Tabla con claves FUERTES a propósito: si el modelo muere y se destruye,
+-- la entrada sigue ahí hasta que la contamos. Con __mode = "k" se perdían bajas.
+local Bajas = { n = 0, vistos = {} }
 
 local function reiniciarBajas()
 	Bajas.n = 0
-	Bajas.vistos = setmetatable({}, { __mode = "k" })
+	Bajas.vistos = {}
 end
 
 local function contarBajas(hrp, filtro)
+	-- 1) registrar solo los mobs que están dentro del radio de ataque
 	for _, e in ipairs(Scan.enemies) do
-		if (e.hrp.Position - hrp.Position).Magnitude < 70 then
+		if e.hrp.Parent and e.hum.Health > 0 then
 			if not filtro or puntajeMob(e.nameN, filtro) > 0 then
-				Bajas.vistos[e.model] = true
+				if (e.hrp.Position - hrp.Position).Magnitude <= CONFIG.RadioAtaque + 6 then
+					Bajas.vistos[e.model] = true
+				end
 			end
 		end
 	end
+	-- 2) los registrados que ya no están vivos cuentan como baja
 	for model in pairs(Bajas.vistos) do
-		local h = model.Parent and model:FindFirstChildOfClass("Humanoid")
-		if not h or h.Health <= 0 then
+		local hum = model.Parent and model:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then
 			Bajas.n = Bajas.n + 1
 			Bajas.vistos[model] = nil
 		end
@@ -907,6 +915,7 @@ local function farmTick()
 		Combat.enRango = false
 	end
 
+	-- localizar el spawn fijado por la misión
 	local spawn = nil
 	if Farm.spawn then
 		for _, s in ipairs(Scan.spawns) do
@@ -915,7 +924,11 @@ local function farmTick()
 				break
 			end
 		end
+		if not spawn and Farm.filtro then
+			spawn = Farm.spawn
+		end
 	end
+	-- con misión activa NUNCA se cambia de isla: pickSpawn() elige otra zona
 	if not spawn then
 		spawn = pickSpawn()
 		if not spawn then
@@ -928,11 +941,15 @@ local function farmTick()
 		Combat.enRango = false
 	end
 
+	-- objetivo: SOLO el mob de la misión cuando hay filtro
 	if not Farm.enemy then
 		Farm.enemy = buscarEnemigo(hrp.Position, 120, Farm.filtro)
 			or buscarEnemigo(spawn.pos, CONFIG.RangoSpawn, Farm.filtro)
-			or buscarEnemigo(hrp.Position, 120, nil)
-			or buscarEnemigo(spawn.pos, CONFIG.RangoSpawn, nil)
+			or buscarEnemigo(spawn.pos, 5000, Farm.filtro)
+		if not Farm.enemy and not Farm.filtro then
+			Farm.enemy = buscarEnemigo(hrp.Position, 120, nil)
+				or buscarEnemigo(spawn.pos, CONFIG.RangoSpawn, nil)
+		end
 	end
 
 	if Farm.enemy then
@@ -947,10 +964,12 @@ local function farmTick()
 	if dSpawn < 110 then
 		if not Farm.arrived then Farm.arrived = os.clock() end
 		if os.clock() - Farm.arrived > 10 then
-			spawnSkip[spawn.key] = os.clock() + 30
-			Farm.spawn = nil
+			if not Farm.filtro then
+				spawnSkip[spawn.key] = os.clock() + 30
+				Farm.spawn = nil
+			end
 			Farm.arrived = nil
-			status("Sin mobs en " .. spawn.name .. " · probando otro")
+			status("Sin mobs en " .. spawn.name .. " · esperando")
 			return
 		end
 		goTo(spawn.pos + Vector3.new(0, 12, 0))
@@ -1091,63 +1110,81 @@ local Quest = {
 	estado = "off",
 	fase = "tomar",
 	entry = nil,
+	spawnObj = nil,
 	obj = nil,
 	objAt = 0,
 	ultimoIntento = 0,
 	ultimoCobro = 0,
 	recompensas = 0,
 	meta = 8,
-	texto = "",
+	sinBajas = 0,
+	prevBajas = 0,
 }
 
+-- Devuelve la entrada de quest cuyo mob coincide con el spawn.
+-- Si el nivel supera toda la tabla, devuelve la más alta disponible.
 local function entradaParaMob(nombreN, nivel)
 	local mejor, mejorP, mejorLv = nil, 0, -1
+	local bajo, bajoLv = nil, math.huge
 	for _, e in ipairs(QUESTS) do
 		local p = puntajeMob(nombreN, e.mobN)
-		if p > 0 and e.lv <= nivel + 30 then
-			if p > mejorP or (p == mejorP and e.lv > mejorLv) then
-				mejor, mejorP, mejorLv = e, p, e.lv
-			end
-		end
-	end
-	return mejor
-end
-
-local function elegirObjetivoQuest()
-	local nivel = playerLevel()
-	local _, hrp = getChar()
-	local mejor, mejorPuntaje = nil, -1
-	for _, s in ipairs(Scan.spawns) do
-		if not s.boss and s.level <= nivel + CONFIG.Margen then
-			local e = entradaParaMob(s.nameN, nivel)
-			if e and (e.mon - s.pos).Magnitude < 2500 then
-				local d = hrp and (s.pos - hrp.Position).Magnitude or 0
-				local score = e.lv * 1000000 - d
-				if score > mejorPuntaje then
-					mejor = { spawn = s, entry = e }
-					mejorPuntaje = score
+		if p > 0 then
+			if e.lv < bajoLv then bajo, bajoLv = e, e.lv end
+			if e.lv <= nivel + 30 then
+				if p > mejorP or (p == mejorP and e.lv > mejorLv) then
+					mejor, mejorP, mejorLv = e, p, e.lv
 				end
 			end
 		end
 	end
-	return mejor
+	return mejor or bajo
 end
 
-local function trackerTexto()
-	local ok, txt = pcall(function()
+-- Elige isla y misión: la quest más alta que el nivel permita.
+-- Si el nivel supera a todos los enemigos del mar, cae en la de mayor nivel.
+local function elegirObjetivoQuest()
+	local nivel = playerLevel()
+	local _, hrp = getChar()
+	local mejor, mejorPuntaje = nil, -1
+	local tope, topeLv = nil, -1
+	for _, s in ipairs(Scan.spawns) do
+		if not s.boss then
+			local e = entradaParaMob(s.nameN, nivel)
+			if e and (e.mon - s.pos).Magnitude < 2500 then
+				local d = hrp and (s.pos - hrp.Position).Magnitude or 0
+				if s.level <= nivel + CONFIG.Margen then
+					local score = e.lv * 1000000 - d
+					if score > mejorPuntaje then
+						mejor = { spawn = s, entry = e }
+						mejorPuntaje = score
+					end
+				end
+				if e.lv > topeLv then
+					tope, topeLv = { spawn = s, entry = e }, e.lv
+				end
+			end
+		end
+	end
+	return mejor or tope
+end
+
+-- Lee el contador real de la misión: "Derrota 8 X (3/8)" -> 3, 8
+local function progresoMision()
+	local ok, a, b = pcall(function()
 		local main = PG:FindFirstChild("Main")
 		local q = main and main:FindFirstChild("Quest")
-		if not q or not q.Enabled then return "" end
+		if not q or not q.Enabled then return 0, 0 end
 		local t = ""
 		for _, d in ipairs(q:GetDescendants()) do
 			if d:IsA("TextLabel") then
 				t = t .. " " .. tostring(d.Text)
 			end
 		end
-		return t
+		local x, y = string.match(t, "%((%d+)%s*/%s*(%d+)%)")
+		return tonumber(x) or 0, tonumber(y) or 0
 	end)
-	if ok then return txt end
-	return ""
+	if ok then return a or 0, b or 0 end
+	return 0, 0
 end
 
 local function promptCerca(pos, radio)
@@ -1184,7 +1221,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v62" then return true end
+		if p.Name == "KAB_v63" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1237,79 +1274,139 @@ local function questTick()
 	if not Fly.on then startFly() end
 
 	local ahora = os.clock()
-
-	-- solo recalcular objetivo al empezar un ciclo (no durante el combate)
-	if Quest.fase == "tomar" and (ahora - Quest.objAt > 1 or not Quest.obj) then
-		Quest.objAt = ahora
-		Quest.obj = elegirObjetivoQuest()
+	if Quest.sinBajas == 0 then
+		Quest.sinBajas = ahora
+		Quest.prevBajas = Bajas.n
 	end
 
-	local obj = Quest.obj
-	if not obj then
-		Quest.estado = "sin objetivo"
-		Farm.filtro = nil
-		Farm.contar = false
-		farmTick()
-		return
-	end
-
-	local entry, spawn = obj.entry, obj.spawn
-
-	-- FASE 1: tomar misión en el NPC
+	------------------------------------------------------------
+	-- FASE 1: elegir isla + misión y aceptarla en el NPC
+	------------------------------------------------------------
 	if Quest.fase == "tomar" then
-		if Quest.entry ~= entry then
-			Quest.entry = entry
-			reiniciarBajas()
-			Quest.meta = 8
+		if ahora - Quest.objAt > 1 or not Quest.obj then
+			Quest.objAt = ahora
+			Quest.obj = elegirObjetivoQuest()
 		end
+		if not Quest.obj then
+			Quest.estado = "sin objetivo"
+			Farm.contar = false
+			status("No hay misiones para tu nivel en este mar")
+			return
+		end
+
+		local entry = Quest.obj.entry
+		Quest.entry = entry
+		Quest.spawnObj = Quest.obj.spawn
+
 		Quest.estado = "yendo a la misión"
 		if not irAlNpc(entry, hrp) then return end
+
 		Quest.estado = "pidiendo misión"
 		if ahora - Quest.ultimoIntento >= 3 then
 			Quest.ultimoIntento = ahora
+
 			local pr = promptCerca(entry.q, 30)
 			if pr then
 				pcall(function() fireproximityprompt(pr) end)
 				task.wait(0.3)
 			end
+
+			local _, pedido = progresoMision()
 			invokeCommF("StartQuest", entry.name, entry.idx)
 			task.wait(0.4)
 			aceptarDialogo()
+
+			local _, pedido2 = progresoMision()
+			local meta = 8
+			if pedido2 >= 1 and pedido2 <= 50 then
+				meta = pedido2
+			elseif pedido >= 1 and pedido <= 50 then
+				meta = pedido
+			end
+
+			Quest.meta = meta
 			Quest.fase = "matar"
-			Quest.meta = 8
 			reiniciarBajas()
+			Quest.prevBajas = 0
+			Quest.sinBajas = os.clock()
+
 			Farm.enemy = nil
 			Farm.arrived = nil
-			Farm.spawn = spawn
+			Farm.spawn = Quest.spawnObj
 			Farm.filtro = entry.mobN
 			Farm.contar = true
 			Combat.enRango = false
-			status("Misión tomada · mata 8 " .. entry.mob)
+
+			status(string.format("Misión aceptada: %d %s", meta, entry.mob))
 		end
 		return
 	end
 
-	-- FASE 2: matar hasta completar la meta (no se sale de aquí antes)
+	------------------------------------------------------------
+	-- FASE 2: matar SOLO los enemigos de la misión
+	------------------------------------------------------------
 	if Quest.fase == "matar" then
-		Quest.estado = string.format("matando %d/%d", Bajas.n, Quest.meta)
+		local entry = Quest.entry
+		if not entry then
+			Quest.fase = "tomar"
+			return
+		end
+
+		local prog, pedido = progresoMision()
+		if pedido >= 1 and pedido <= 50 then
+			Quest.meta = pedido
+		end
+		if prog > Bajas.n and prog <= Quest.meta then
+			Bajas.n = prog
+		end
+
+		if Bajas.n ~= Quest.prevBajas then
+			Quest.prevBajas = Bajas.n
+			Quest.sinBajas = ahora
+		end
+
+		Quest.estado = string.format("matando %d/%d %s", Bajas.n, Quest.meta, entry.mob)
+
 		if Bajas.n >= Quest.meta then
 			Quest.fase = "cobrar"
 			Quest.ultimoCobro = 0
 			Farm.contar = false
 			Farm.enemy = nil
 			Combat.enRango = false
-			status("Misión completa · volviendo al NPC")
+			status("Misión completada · volviendo al NPC")
 			return
 		end
-		Farm.spawn = spawn
+
+		-- misión irrealizable: no existe ni un solo enemigo de ese tipo en el mar
+		local hayAlguno = buscarEnemigo(hrp.Position, 6000, entry.mobN)
+		if not hayAlguno and Bajas.n == 0 and ahora - Quest.sinBajas > 25 then
+			Quest.fase = "tomar"
+			Quest.obj = nil
+			Quest.objAt = 0
+			Quest.sinBajas = ahora
+			Farm.contar = false
+			Farm.enemy = nil
+			Combat.enRango = false
+			status("Sin enemigos de la misión · eligiendo otra")
+			return
+		end
+
+		Farm.spawn = Quest.spawnObj
 		Farm.filtro = entry.mobN
 		Farm.contar = true
 		farmTick()
 		return
 	end
 
+	------------------------------------------------------------
 	-- FASE 3: cobrar en el NPC
+	------------------------------------------------------------
 	if Quest.fase == "cobrar" then
+		local entry = Quest.entry
+		if not entry then
+			Quest.fase = "tomar"
+			return
+		end
 		Quest.estado = "cobrando"
 		if not irAlNpc(entry, hrp) then return end
 		if ahora - Quest.ultimoCobro >= 3 then
@@ -1326,7 +1423,10 @@ local function questTick()
 			Quest.recompensas = Quest.recompensas + 1
 			Quest.fase = "tomar"
 			Quest.obj = nil
+			Quest.objAt = 0
 			reiniciarBajas()
+			Quest.prevBajas = 0
+			Quest.sinBajas = 0
 			Farm.enemy = nil
 			Farm.contar = false
 			Combat.enRango = false
@@ -1954,7 +2054,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v62"
+gui.Name = "KAB_v63"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -2023,7 +2123,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v6.2"
+title.Text = "KAB HUB v6.3"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2537,6 +2637,8 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 			Quest.ultimoCobro = 0
 			Quest.meta = 8
 			Quest.estado = "iniciando"
+			Quest.sinBajas = 0
+			Quest.prevBajas = 0
 			Farm.enemy = nil
 			Farm.filtro = nil
 			Farm.contar = false
@@ -2745,7 +2847,8 @@ task.spawn(function()
 		if Combat.enRango and (State.mode == "farm" or State.mode == "boss") then
 			local _, hrp = getChar()
 			if hrp then
-				atacarZona(hrp.Position, CONFIG.RadioAtaque)
+				atacarZona(hrp.Position, CONFIG.RadioAtaque,
+					(State.mode == "farm") and Farm.filtro or nil)
 			end
 		end
 	end
@@ -2881,6 +2984,8 @@ LP.CharacterAdded:Connect(function()
 	Combat.lastAtk = 0
 	Quest.fase = "tomar"
 	Quest.obj = nil
+	Quest.sinBajas = 0
+	Quest.prevBajas = 0
 	Farm.enemy = nil
 	reiniciarBajas()
 	if State.mode then startFly() end
@@ -2907,4 +3012,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v6.2 cargado")
+status("KAB HUB v6.3 cargado")
