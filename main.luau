@@ -1,4 +1,4 @@
---// KAB HUB v7.1 · Blox Fruits · archivo único
+--// KAB HUB v7.3 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -9,26 +9,19 @@ local UIS = game:GetService("UserInputService")
 local VIM = game:GetService("VirtualInputManager")
 local RS = game:GetService("ReplicatedStorage")
 local WS = workspace
-
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
 local CONFIG = {
-	FlyMax = 260, FlyMin = 60, Combate = 12,
-	AtaqueCada = 0.1, Habilidad = 0.6, Margen = 25,
-	RangoCofre = 7, RangoSpawn = 150, Altura = 45,
-	Grupo = 45, RadioAtaque = 26,
+	FlyMax = 260, FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
+	Margen = 25, RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26,
 }
 
 local COL = {
-	bg = Color3.fromRGB(12, 16, 26),
-	card = Color3.fromRGB(22, 29, 45),
-	stroke = Color3.fromRGB(70, 95, 140),
-	accent = Color3.fromRGB(0, 225, 255),
-	gold = Color3.fromRGB(250, 195, 70),
-	green = Color3.fromRGB(60, 220, 130),
-	red = Color3.fromRGB(235, 70, 80),
-	text = Color3.fromRGB(240, 245, 255),
+	bg = Color3.fromRGB(12, 16, 26), card = Color3.fromRGB(22, 29, 45),
+	stroke = Color3.fromRGB(70, 95, 140), accent = Color3.fromRGB(0, 225, 255),
+	gold = Color3.fromRGB(250, 195, 70), green = Color3.fromRGB(60, 220, 130),
+	red = Color3.fromRGB(235, 70, 80), text = Color3.fromRGB(240, 245, 255),
 	dim = Color3.fromRGB(150, 168, 195),
 }
 
@@ -36,12 +29,27 @@ local State = { mode = nil, esp = false, espIslas = false, skills = false, autoM
 	margenJefe = 0, alturaCombate = 8, weapon = nil, travelPos = nil, speed = 170,
 	altura = CONFIG.Altura }
 local Scan = { enemies = {}, spawns = {}, fruits = {}, islands = {} }
-local nombresJefe = {}
-local nivelesJefe = {}
-local running = true
-local lastError = ""
-local status = function(_) end
-local setMinimized = function(_) end
+local nombresJefe, nivelesJefe = {}, {}
+local running, lastError = true, ""
+
+local gui, main, mainW, mainH, clampPanel, statusLabel, minBtn, tabsBar, content
+local diagLabel, weaponDrop, islandDrop, travelToggle
+local minimized = false
+
+local status = function(t)
+	if statusLabel and statusLabel.Parent then statusLabel.Text = tostring(t) end
+end
+
+local setMinimized = function(v)
+	if not tabsBar or not main or not content or not statusLabel or not minBtn then return end
+	minimized = v and true or false
+	tabsBar.Visible = not minimized
+	content.Visible = not minimized
+	statusLabel.Visible = not minimized
+	main.Size = minimized and UDim2.fromOffset(mainW, 42) or UDim2.fromOffset(mainW, mainH)
+	minBtn.Text = minimized and "+" or "-"
+	if clampPanel then clampPanel(mainW, minimized and 42 or mainH) end
+end
 
 --// ---------- utilidades ----------
 local function getChar()
@@ -67,13 +75,13 @@ local function puntajeMob(n, m)
 end
 
 local function groundAt(pos)
-	if not pos then return nil, nil end
+	if not pos then return nil end
 	local p = RaycastParams.new()
 	p.FilterType = Enum.RaycastFilterType.Exclude
 	p.IgnoreWater = true
 	if LP.Character then p.FilterDescendantsInstances = { LP.Character } end
 	local hit = WS:Raycast(pos + Vector3.new(0, 1200, 0), Vector3.new(0, -2400, 0), p)
-	if not hit then return nil, nil end
+	if not hit then return nil end
 	return hit.Position, hit.Instance
 end
 
@@ -178,7 +186,6 @@ local function stopFly()
 	if hrp then
 		hrp.Anchored = false
 		landHere()
-		hrp.AssemblyLinearVelocity = Vector3.zero
 	end
 	if c then
 		for _, p in ipairs(c:GetDescendants()) do
@@ -200,11 +207,13 @@ local function stopFly()
 end
 
 local function goTo(pos)
+	if not pos then return end
 	if not Fly.on then startFly() end
 	Fly.target = pos
 end
 
 local function goToGround(pos)
+	if not pos then return end
 	local g = groundAt(pos)
 	local baseY = pos.Y
 	if g and math.abs(g.Y - pos.Y) < 120 then baseY = g.Y end
@@ -260,8 +269,7 @@ RunService.RenderStepped:Connect(function(dt)
 		Fly.vel = Vector3.zero
 	else
 		local speed = math.clamp(dist * 1.6, CONFIG.FlyMin, State.speed)
-		local want = delta.Unit * speed
-		Fly.vel = Fly.vel:Lerp(want, math.clamp(dt * 4, 0, 1))
+		Fly.vel = Fly.vel:Lerp(delta.Unit * speed, math.clamp(dt * 4, 0, 1))
 		Fly.pos = Fly.pos + Fly.vel * dt
 	end
 	if (hrp.Position - Fly.pos).Magnitude > 60 then
@@ -292,12 +300,11 @@ RunService.RenderStepped:Connect(function(dt)
 				Atasco.n = Atasco.n + 1
 				if Atasco.n <= 2 then
 					Fly.pos = Fly.pos + Vector3.new(0, 55, 0)
-					Fly.vel = Vector3.zero
 				else
 					Atasco.n = 0
 					Fly.pos = t + Vector3.new(0, 40, 0)
-					Fly.vel = Vector3.zero
 				end
+				Fly.vel = Vector3.zero
 				hrp.CFrame = CFrame.lookAt(Fly.pos, Fly.pos + Fly.dir)
 			end
 		end
@@ -321,13 +328,11 @@ end
 local function esJefe(m)
 	if nombresJefe[m.Name] then return true end
 	if m:GetAttribute("IsBoss") or m:GetAttribute("RaidBoss") then return true end
-	if string.find(string.lower(m.Name), "boss", 1, true) then return true end
-	return false
+	return string.find(string.lower(m.Name), "boss", 1, true) ~= nil
 end
 
 local function refreshEnemies()
-	local out = {}
-	local roots = {}
+	local out, roots = {}, {}
 	for _, n in ipairs({ "Enemies", "Enemigos", "enemies" }) do
 		local f = WS:FindFirstChild(n)
 		if f then table.insert(roots, f) end
@@ -335,18 +340,17 @@ local function refreshEnemies()
 	if #roots == 0 then
 		for _, o in ipairs(WS:GetChildren()) do
 			if o:IsA("Folder") and not esCarpetaNPC(o.Name) then
-				local has = false
 				for _, ch in ipairs(o:GetChildren()) do
 					if ch:IsA("Model") and ch:FindFirstChildOfClass("Humanoid") then
-						has = true
+						table.insert(roots, o)
 						break
 					end
 				end
-				if has then table.insert(roots, o) end
 			end
 		end
 	end
-	local excluir = { "quest", "giver", "shop", "vendor", "merchant", "alchemist", "blacksmith", "npc", "dialogue", "talk" }
+	local excluir = { "quest", "giver", "shop", "vendor", "merchant", "alchemist",
+		"blacksmith", "npc", "dialogue", "talk" }
 	local function valido(m)
 		local n = string.lower(m.Name)
 		for _, w in ipairs(excluir) do
@@ -381,12 +385,7 @@ local function refreshSpawns()
 		for _, o in ipairs(folder:GetChildren()) do
 			local lvl = tonumber(string.match(o.Name, "Lv%.?%s*(%d+)"))
 			local name = string.match(o.Name, "^(.-)%s*%[") or o.Name
-			local part
-			if o:IsA("BasePart") then
-				part = o
-			else
-				part = o:FindFirstChildWhichIsA("BasePart", true)
-			end
+			local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
 			if lvl and part then
 				local esBoss = string.find(string.lower(o.Name), "boss", 1, true) ~= nil
 				if esBoss then
@@ -394,11 +393,8 @@ local function refreshSpawns()
 					nivelesJefe[name] = lvl
 				end
 				table.insert(out, {
-					name = name,
-					nameN = normalizar(name),
-					level = lvl,
-					pos = part.Position,
-					boss = esBoss,
+					name = name, nameN = normalizar(name), level = lvl,
+					pos = part.Position, boss = esBoss,
 					key = string.format("%s|%d|%d,%d,%d", name, lvl,
 						math.floor(part.Position.X), math.floor(part.Position.Y), math.floor(part.Position.Z)),
 				})
@@ -414,7 +410,6 @@ local hechoPos = {}
 local HECHO_TTL = 600
 local CHEST_WORDS = { "chest", "cofre" }
 local NO_COFRE = { "crate", "barrel", "box", "debris", "plank", "spawn", "point", "marker", "trigger" }
-
 local Cofres = { modelos = {}, ultimoCarpetas = 0, ultimoProfundo = 0, profundoActivo = false }
 
 local function clavePos(pos)
@@ -433,12 +428,9 @@ local function esNombreCofre(n)
 end
 
 local function registrarCofre(o)
-	if not o or not o.Parent then return end
-	if Cofres.modelos[o] then return end
-	if o:IsA("Folder") then return end
-	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
-	if o:IsDescendantOf(LP) then return end
-	if not esNombreCofre(o.Name) then return end
+	if not o or not o.Parent or Cofres.modelos[o] then return end
+	if o:IsA("Folder") or not (o:IsA("Model") or o:IsA("BasePart")) then return end
+	if o:IsDescendantOf(LP) or not esNombreCofre(o.Name) then return end
 	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
 	if not part then return end
 	Cofres.modelos[o] = {
@@ -458,8 +450,7 @@ local function escanearCarpetasCofre()
 end
 
 local function escanearCofresProfundo()
-	local cola = { WS }
-	local cuenta = 0
+	local cola, cuenta = { WS }, 0
 	while #cola > 0 do
 		local nodo = table.remove(cola)
 		for _, o in ipairs(nodo:GetChildren()) do
@@ -494,14 +485,6 @@ local function cofreHecho(e)
 	return false
 end
 
-local function contarCofres()
-	local pend = 0
-	for m, e in pairs(Cofres.modelos) do
-		if m.Parent and not cofreHecho(e) then pend = pend + 1 end
-	end
-	return pend
-end
-
 --// ---------- frutas: registro ----------
 local Frutas = { modelos = {}, ultimoCarpetas = 0, ultimoProfundo = 0, profundoActivo = false }
 local frutaHecha = setmetatable({}, { __mode = "k" })
@@ -517,9 +500,8 @@ local function esNombreFruta(n)
 end
 
 local function terminaEnFruta(n)
-	n = string.lower(tostring(n))
-	local limpio = n:gsub("%s+$", "")
-	return limpio:sub(-5) == "fruit" or limpio:sub(-5) == "fruta"
+	n = string.lower(tostring(n)):gsub("%s+$", "")
+	return n:sub(-5) == "fruit" or n:sub(-5) == "fruta"
 end
 
 local function frutaParte(o)
@@ -530,16 +512,14 @@ local function frutaParte(o)
 end
 
 local function registrarFruta(o)
-	if not o or not o.Parent then return end
-	if Frutas.modelos[o] then return end
+	if not o or not o.Parent or Frutas.modelos[o] then return end
 	if not esNombreFruta(o.Name) then return end
 	if o:IsA("Tool") then
 	elseif o:IsA("Model") and o.Parent == WS and terminaEnFruta(o.Name) then
 	else
 		return
 	end
-	if o:FindFirstChildOfClass("Humanoid") then return end
-	if o:IsDescendantOf(LP) then return end
+	if o:FindFirstChildOfClass("Humanoid") or o:IsDescendantOf(LP) then return end
 	for _, pl in ipairs(Players:GetPlayers()) do
 		if pl ~= LP and o:IsDescendantOf(pl) then return end
 	end
@@ -559,8 +539,7 @@ local function escanearFrutasCarpetas()
 end
 
 local function escanearFrutasProfundo()
-	local cola = { WS }
-	local cuenta = 0
+	local cola, cuenta = { WS }, 0
 	while #cola > 0 do
 		local nodo = table.remove(cola)
 		for _, o in ipairs(nodo:GetChildren()) do
@@ -639,7 +618,6 @@ end
 
 --// ---------- combate ----------
 local Combat = { lastAtk = 0, lastSkill = 0, idx = 0, enRango = false, equipAt = 0 }
-
 local regAtk, regHit, comboN = nil, nil, 0
 do
 	local Modules = RS:FindFirstChild("Modules")
@@ -677,8 +655,7 @@ end
 local function golpe(parte)
 	if not parte or not regAtk or not regHit then return false end
 	comboN = comboN % 4 + 1
-	local dur = (comboN == 4) and 0.9 or 0.4
-	pcall(function() regAtk:FireServer(dur, comboN) end)
+	pcall(function() regAtk:FireServer((comboN == 4) and 0.9 or 0.4, comboN) end)
 	pcall(function() regHit:FireServer(parte, {}, nil, "") end)
 	return true
 end
@@ -687,14 +664,11 @@ local function atacarZona(pos, radio, filtro)
 	if not pos then return 0 end
 	local n = 0
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 then
-			if not filtro or puntajeMob(e.nameN, filtro) > 0 then
-				if (e.hrp.Position - pos).Magnitude <= radio then
-					local parte = e.model:FindFirstChild("Head") or e.hrp
-					if golpe(parte) then
-						n = n + 1
-						if n >= 8 then break end
-					end
+		if e.hrp.Parent and e.hum.Health > 0 and (not filtro or puntajeMob(e.nameN, filtro) > 0) then
+			if (e.hrp.Position - pos).Magnitude <= radio then
+				if golpe(e.model:FindFirstChild("Head") or e.hrp) then
+					n = n + 1
+					if n >= 8 then break end
 				end
 			end
 		end
@@ -717,12 +691,10 @@ end
 local function buscarEnemigo(pos, radio, filtro)
 	local mejor, mejorD = nil, radio or math.huge
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 then
-			if not filtro or puntajeMob(e.nameN, filtro) > 0 then
-				local d = (e.hrp.Position - pos).Magnitude
-				if d < mejorD then
-					mejor, mejorD = e, d
-				end
+		if e.hrp.Parent and e.hum.Health > 0 and (not filtro or puntajeMob(e.nameN, filtro) > 0) then
+			local d = (e.hrp.Position - pos).Magnitude
+			if d < mejorD then
+				mejor, mejorD = e, d
 			end
 		end
 	end
@@ -734,10 +706,7 @@ local function centroDe(e)
 	for _, o in ipairs(Scan.enemies) do
 		if (o.hrp.Position - e.hrp.Position).Magnitude <= CONFIG.Grupo then
 			local p = o.hrp.Position
-			cx = cx + p.X
-			cy = cy + p.Y
-			cz = cz + p.Z
-			n = n + 1
+			cx, cy, cz, n = cx + p.X, cy + p.Y, cz + p.Z, n + 1
 		end
 	end
 	if n == 0 then return e.hrp.Position end
@@ -785,11 +754,10 @@ end
 
 local function contarBajas(hrp, filtro)
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 then
-			if filtro and filtro ~= "" and puntajeMob(e.nameN, filtro) > 0 then
-				if (e.hrp.Position - hrp.Position).Magnitude <= CONFIG.RadioAtaque + 6 then
-					Bajas.vistos[e.model] = true
-				end
+		if e.hrp.Parent and e.hum.Health > 0 and filtro and filtro ~= "" then
+			if puntajeMob(e.nameN, filtro) > 0
+				and (e.hrp.Position - hrp.Position).Magnitude <= CONFIG.RadioAtaque + 6 then
+				Bajas.vistos[e.model] = true
 			end
 		end
 	end
@@ -803,17 +771,14 @@ local function contarBajas(hrp, filtro)
 end
 
 --// ---------- farmeo base ----------
-local spawnSkip = {}
-local Farm = { spawn = nil, enemy = nil, arrived = nil, kills = 0, filtro = "", contar = false }
+local Farm = { spawn = nil, enemy = nil, arrived = nil, filtro = "", contar = false }
 
 local function pickSpawn()
 	local lvl = playerLevel()
 	local _, hrp = getChar()
-	local now = os.clock()
 	local best, bestScore = nil, nil
 	for _, s in ipairs(Scan.spawns) do
-		local skip = spawnSkip[s.key]
-		if s.level <= lvl + CONFIG.Margen and not s.boss and (not skip or now > skip) then
+		if s.level <= lvl + CONFIG.Margen and not s.boss then
 			local d = hrp and (s.pos - hrp.Position).Magnitude or 0
 			local score = s.level * 100000 - d
 			if not bestScore or score > bestScore then
@@ -822,41 +787,6 @@ local function pickSpawn()
 		end
 	end
 	return best
-end
-
-local function siguienteIsla(hrp)
-	if #Scan.islands == 0 then return nil end
-	local actual, dActual = nil, math.huge
-	for _, isl in ipairs(Scan.islands) do
-		local d = (isl.pos - hrp.Position).Magnitude
-		if d < dActual then
-			actual, dActual = isl, d
-		end
-	end
-	local mejor, mejorD = nil, math.huge
-	for _, isl in ipairs(Scan.islands) do
-		if isl ~= actual then
-			local d = (isl.pos - hrp.Position).Magnitude
-			if d < mejorD then
-				mejor, mejorD = isl, d
-			end
-		end
-	end
-	return mejor or actual
-end
-
-local function patrol()
-	local _, hrp = getChar()
-	if not hrp then return end
-	local destino = siguienteIsla(hrp)
-	if not destino then
-		local a = math.random() * math.pi * 2
-		goToGround(hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(200, 400))
-		return
-	end
-	local a = math.random() * math.pi * 2
-	goToGround(destino.pos + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(40, 120))
-	status("Cambiando de isla · " .. destino.name)
 end
 
 local function farmTick()
@@ -952,7 +882,7 @@ local function QA(sea, lv, name, idx, mob, qx, qy, qz, mx, my, mz)
 end
 
 local QUESTS = {
-	-- ===== SEA 1 =====
+	-- SEA 1
 	QA(1, 1, "BanditQuest1", 1, "Bandit", 1060.94, 16.46, 1547.78, 1038.55, 41.30, 1576.51),
 	QA(1, 10, "JungleQuest", 1, "Monkey", -1601.66, 36.85, 153.39, -1448.14, 50.85, 63.61),
 	QA(1, 15, "JungleQuest", 2, "Gorilla", -1601.66, 36.85, 153.39, -1142.65, 40.46, -515.39),
@@ -979,7 +909,7 @@ local QUESTS = {
 	QA(1, 550, "SkyExp2Quest", 2, "Royal Soldier", -7903.38, 5635.99, -1410.92, -7760.41, 5679.91, -1884.81),
 	QA(1, 625, "FountainQuest", 1, "Galley Pirate", 5258.28, 38.53, 4050.04, 5557.17, 152.33, 3998.78),
 	QA(1, 650, "FountainQuest", 2, "Galley Captain", 5258.28, 38.53, 4050.04, 5677.68, 92.79, 4966.63),
-	-- ===== SEA 2 =====
+	-- SEA 2
 	QA(2, 700, "Area1Quest", 1, "Raider", -427.73, 73.00, 1835.94, 68.87, 93.64, 2429.68),
 	QA(2, 725, "Area1Quest", 2, "Mercenary", -427.73, 73.00, 1835.94, -864.85, 122.47, 1453.15),
 	QA(2, 775, "Area2Quest", 1, "Swan Pirate", 635.61, 73.10, 917.81, 1065.37, 137.64, 1324.38),
@@ -1002,7 +932,7 @@ local QUESTS = {
 	QA(2, 1375, "FrostQuest", 2, "Snow Lurker", 5668.28, 28.20, -6484.60, 5628.48, 57.57, -6618.35),
 	QA(2, 1425, "ForgottenQuest", 1, "Sea Soldier", -3054.58, 236.87, -10147.79, -3185.02, 58.79, -9663.61),
 	QA(2, 1450, "ForgottenQuest", 2, "Water Fighter", -3054.58, 236.87, -10147.79, -3262.93, 298.69, -10552.53),
-	-- ===== SEA 3 =====
+	-- SEA 3
 	QA(3, 1500, "PiratePortQuest", 1, "Pirate Millionaire", -289.62, 43.82, 5580.09, -435.68, 189.70, 5551.08),
 	QA(3, 1525, "PiratePortQuest", 2, "Pistol Billionaire", -289.62, 43.82, 5580.09, -236.54, 217.47, 6006.09),
 	QA(3, 1575, "AmazonQuest", 1, "Dragon Crew Warrior", 5833.11, 51.60, -1103.07, 6302.00, 104.77, -1082.61),
@@ -1044,8 +974,7 @@ local QUESTS = {
 }
 
 --// ---------- detección de Sea ----------
-local SEA = 0
-local seaAt = 0
+local SEA, seaAt = 0, 0
 
 local function detectarSea()
 	local id = game.PlaceId
@@ -1125,11 +1054,8 @@ local NPCQ = { lista = {}, at = 0 }
 local function esQuestGiver(m)
 	if m:GetAttribute("NPCReady") ~= nil then return true end
 	if m:GetAttribute("NPCLoaded") ~= nil then return true end
-	if m:FindFirstChild("QuestBBG", true) then return true end
-	if m:FindFirstChild("QUEST", true) then return true end
-	local n = string.lower(m.Name)
-	if string.find(n, "quest giver", 1, true) then return true end
-	return false
+	if m:FindFirstChild("QuestBBG", true) or m:FindFirstChild("QUEST", true) then return true end
+	return string.find(string.lower(m.Name), "quest giver", 1, true) ~= nil
 end
 
 local function refrescarNPCQuests()
@@ -1143,8 +1069,7 @@ local function refrescarNPCQuests()
 					local p = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
 					if p then
 						table.insert(out, {
-							model = m,
-							pos = p.Position,
+							model = m, pos = p.Position,
 							click = m:FindFirstChildWhichIsA("ClickDetector", true),
 							prompt = m:FindFirstChildWhichIsA("ProximityPrompt", true),
 						})
@@ -1242,10 +1167,8 @@ local function mejorSpawnPorNivel(nivel)
 	for _, s in ipairs(Scan.spawns) do
 		if not s.boss and s.level <= nivel then
 			local veto = Vetos["LV" .. s.level]
-			if not veto or ahora > veto then
-				if not mejor or s.level > mejor.level then
-					mejor = s
-				end
+			if (not veto or ahora > veto) and (not mejor or s.level > mejor.level) then
+				mejor = s
 			end
 		end
 	end
@@ -1255,14 +1178,16 @@ end
 local function elegirObjetivoQuest()
 	local nivel = playerLevel()
 	local mar = seaActual()
-	if mar == 0 then return nil end
 	local ahora = os.clock()
 
+	-- ===== MISMA LÓGICA QUE EN SEA 2 =====
+	-- Tabla + CommF:StartQuest. Se elige la misión de nivel más alto
+	-- que el jugador ya pueda hacer y cuyo mob exista de verdad.
 	local entry = nil
 	local masBaja, masBajaLv = nil, math.huge
 
 	for _, e in ipairs(QUESTS) do
-		if e.sea == mar and mobExiste(e) then
+		if (mar == 0 or e.sea == mar) and mobExiste(e) then
 			if e.lv < masBajaLv then
 				masBaja, masBajaLv = e, e.lv
 			end
@@ -1275,22 +1200,38 @@ local function elegirObjetivoQuest()
 		end
 	end
 
-	local mejorReal = mejorSpawnPorNivel(nivel)
-	local forzarDialogo = (CommF == nil)
-
-	if mejorReal and (forzarDialogo or not entry or mejorReal.level > entry.lv) then
-		local dyn = {
-			name = "", idx = 0,
-			mob = mejorReal.name,
-			mobN = mejorReal.nameN,
-			lv = mejorReal.level,
-			q = mejorReal.pos,
-			mon = mejorReal.pos,
-		}
-		return { spawn = mejorReal, entry = dyn }
+	if entry then
+		local spawn = nil
+		local mejorD = math.huge
+		for _, s in ipairs(Scan.spawns) do
+			if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 3 then
+				local d = (s.pos - entry.mon).Magnitude
+				if d < mejorD then
+					mejorD, spawn = d, s
+				end
+			end
+		end
+		if not spawn then
+			spawn = {
+				name = entry.mob, nameN = entry.mobN, level = entry.lv,
+				pos = entry.mon, boss = false,
+				key = "TABLA|" .. entry.name .. "#" .. entry.idx,
+			}
+		end
+		return { spawn = spawn, entry = entry }
 	end
 
-	entry = entry or masBaja
+	-- Solo si la tabla no tiene ninguna misión válida: camino por diálogo
+	local mejorReal = mejorSpawnPorNivel(nivel)
+	if mejorReal then
+		return { spawn = mejorReal, entry = {
+			name = "", idx = 0,
+			mob = mejorReal.name, mobN = mejorReal.nameN,
+			lv = mejorReal.level, q = mejorReal.pos, mon = mejorReal.pos,
+		} }
+	end
+
+	entry = masBaja
 	if not entry then return nil end
 
 	local spawn = nil
@@ -1303,7 +1244,6 @@ local function elegirObjetivoQuest()
 			end
 		end
 	end
-
 	if not spawn then
 		spawn = {
 			name = entry.mob, nameN = entry.mobN, level = entry.lv,
@@ -1311,7 +1251,6 @@ local function elegirObjetivoQuest()
 			key = "TABLA|" .. entry.name .. "#" .. entry.idx,
 		}
 	end
-
 	return { spawn = spawn, entry = entry }
 end
 
@@ -1320,7 +1259,7 @@ local PanelQ = { label = nil, at = 0 }
 
 local function progresoMision()
 	if PanelQ.label and PanelQ.label.Parent and PanelQ.label.Visible then
-		local x, y = string.match(PanelQ.label.Text, "%((%d+)%s*/%s*(%d+)%)")
+		local x, y = string.match(PanelQ.label.Text, "%((%d+)%s*/%s*(%d+)%%)")
 		if x then return tonumber(x), tonumber(y), true end
 	end
 	if os.clock() - PanelQ.at < 1.2 then
@@ -1330,7 +1269,7 @@ local function progresoMision()
 	PanelQ.label = nil
 	for _, d in ipairs(PG:GetDescendants()) do
 		if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
-			local x, y = string.match(d.Text, "%((%d+)%s*/%s*(%d+)%)")
+			local x, y = string.match(d.Text, "%((%d+)%s*/%s*(%d+)%%)")
 			if x then
 				PanelQ.label = d
 				return tonumber(x), tonumber(y), true
@@ -1348,22 +1287,19 @@ local function promptCerca(pos, radio)
 	for _, m in ipairs(npcs:GetChildren()) do
 		if m:IsA("Model") then
 			local p = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
-			if p then
+			local pr = p and m:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if pr then
 				local d = (p.Position - pos).Magnitude
-				local pr = m:FindFirstChildWhichIsA("ProximityPrompt", true)
-				if pr then
-					if d < dQ then
-						local txt = string.lower(tostring(pr.ActionText or "") .. " "
-							.. tostring(pr.ObjectText or "") .. " " .. m.Name)
-						if string.find(txt, "quest", 1, true)
-							or string.find(txt, "misión", 1, true)
-							or string.find(txt, "mision", 1, true) then
-							mejorQ, dQ = pr, d
-						end
+				if d < dQ then
+					local txt = string.lower(tostring(pr.ActionText or "") .. " "
+						.. tostring(pr.ObjectText or "") .. " " .. m.Name)
+					if string.find(txt, "quest", 1, true) or string.find(txt, "misión", 1, true)
+						or string.find(txt, "mision", 1, true) then
+						mejorQ, dQ = pr, d
 					end
-					if d < dM then
-						mejor, dM = pr, d
-					end
+				end
+				if d < dM then
+					mejor, dM = pr, d
 				end
 			end
 		end
@@ -1374,7 +1310,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v71" then return true end
+		if p.Name == "KAB_v73" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1522,17 +1458,7 @@ local function questTick()
 	end
 
 	local mar = seaActual()
-	if mar == 0 then
-		Quest.estado = "sea no detectado"
-		Quest.fase = "tomar"
-		Farm.filtro = ""
-		Farm.contar = false
-		Combat.enRango = false
-		status("No se pudo detectar el Sea · farmeo detenido")
-		return
-	end
-
-	if Quest.sea ~= mar then
+	if mar ~= 0 and Quest.sea ~= mar then
 		Quest.sea = mar
 		Quest.obj = nil
 		Quest.objAt = 0
@@ -1780,15 +1706,14 @@ local function questTick()
 	end
 end
 
---// ---------- cofres ----------
+--// ---------- cofres: tick ----------
 local Cofre = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge, patrulla = nil, patrullaAt = 0 }
 local Islas = { visitadas = {} }
 
 local function cofreValido(e)
 	if not e or not e.model or not e.model.Parent then return false end
 	if not e.part or not e.part.Parent then return false end
-	if cofreHecho(e) then return false end
-	return true
+	return not cofreHecho(e)
 end
 
 local function mejorCofre(hrp)
@@ -1960,9 +1885,7 @@ local function chestTick()
 	status(string.format("Abriendo %s · intento %d", e.model.Name, Cofre.intentos))
 	task.wait(0.4)
 
-	local abierto = false
-	if not e.model.Parent then abierto = true end
-	if prompt and prompt.Enabled == false then abierto = true end
+	local abierto = (not e.model.Parent) or (prompt and prompt.Enabled == false)
 
 	if not abierto and Cofre.intentos <= 2 then
 		local c2, hrp2 = getChar()
@@ -1978,19 +1901,17 @@ local function chestTick()
 		if prompt and prompt.Enabled == false then abierto = true end
 	end
 
-	if abierto then
+	if abierto or Cofre.intentos >= 2 then
 		marcarHecho(e)
 		Cofre.objetivo = nil
 		Cofre.intentos = 0
-	elseif Cofre.intentos >= 2 then
-		marcarHecho(e)
-		Cofre.objetivo = nil
-		Cofre.intentos = 0
-		status("Sin respuesta: " .. e.model.Name .. " · siguiente")
+		if not abierto then
+			status("Sin respuesta: " .. e.model.Name .. " · siguiente")
+		end
 	end
 end
 
---// ---------- frutas: auto ----------
+--// ---------- frutas: tick ----------
 local Fruta = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge, patrulla = nil, patrullaAt = 0 }
 
 local function mejorFruta(hrp)
@@ -2187,11 +2108,7 @@ local function bossTick()
 	ensureWeapon()
 
 	if Boss.enemy then
-		if not Boss.enemy.model.Parent or Boss.enemy.hum.Health <= 0 then
-			Boss.enemy = nil
-			Combat.enRango = false
-			Boss.lock = 0
-		elseif os.clock() - Boss.lock > 60 then
+		if not Boss.enemy.model.Parent or Boss.enemy.hum.Health <= 0 or os.clock() - Boss.lock > 60 then
 			Boss.enemy = nil
 			Combat.enRango = false
 			Boss.lock = 0
@@ -2259,12 +2176,11 @@ local function bossTick()
 	end
 end
 
---// ---------- ESP (bloque aislado) ----------
+--// ---------- ESP ----------
 local updateESP, limpiarFrutas, limpiarIslas, clearESP
 do
 	local espFolder = nil
-	local espLabels = {}
-	local islaLabels = {}
+	local espLabels, islaLabels = {}, {}
 
 	local function asegurarCarpetaESP()
 		if not espFolder or not espFolder.Parent then
@@ -2385,19 +2301,195 @@ do
 	end
 end
 
---// ---------- interfaz (bloque aislado) ----------
-local gui, main, mainW, mainH, clampPanel, statusLabel, minBtn, tabsBar, content
-local diagLabel, weaponDrop, islandDrop, travelToggle
-local minimized = false
+--// ---------- atacante ----------
+task.spawn(function()
+	while running do
+		task.wait(CONFIG.AtaqueCada)
+		if Combat.enRango and (State.mode == "farm" or State.mode == "boss") then
+			local _, hrp = getChar()
+			if hrp then
+				atacarZona(hrp.Position, CONFIG.RadioAtaque,
+					(State.mode == "farm") and (Farm.filtro or "") or nil)
+			end
+		end
+	end
+end)
 
-do
+--// ---------- bucle principal ----------
+local nextScan = { enemies = 0, spawns = 0, fruits = 0, islands = 0, diag = 0 }
+local refreshWeaponsAt, weaponSig = 0, ""
+
+local function ejecutar(nombre, fn)
+	local ok, err = pcall(fn)
+	if not ok then
+		lastError = nombre .. ": " .. tostring(err)
+		status("ERROR " .. lastError)
+	end
+end
+
+local function refreshWeaponList()
+	if not weaponDrop then return end
+	local items, frutas, names = {}, {}, {}
+	local bp = LP:FindFirstChild("Backpack")
+	for _, cont in ipairs({ LP.Character, bp }) do
+		if cont then
+			for _, t in ipairs(cont:GetChildren()) do
+				if t:IsA("Tool") then
+					table.insert(items, { Text = t.Name, Value = t.Name })
+					table.insert(names, t.Name)
+					if string.find(string.lower(tostring(t.ToolTip or "")), "fruit", 1, true) then
+						table.insert(frutas, t.Name)
+					end
+				end
+			end
+		end
+	end
+	local firma = table.concat(names, "|")
+	if firma ~= weaponSig then
+		weaponSig = firma
+		weaponDrop.SetOptions(items)
+	end
+	if not State.weapon and #items > 0 then
+		State.weapon = frutas[1] or items[1].Value
+		weaponDrop.SetText(State.weapon)
+		ensureWeapon()
+	end
+end
+
+local function tick()
+	local now = os.clock()
+	if now >= nextScan.enemies then
+		nextScan.enemies = now + 1
+		pcall(refreshEnemies)
+	end
+	if now >= nextScan.spawns then
+		nextScan.spawns = now + 4
+		pcall(refreshSpawns)
+	end
+	if now >= nextScan.islands then
+		nextScan.islands = now + 10
+		pcall(refreshIslands)
+		if islandDrop then
+			local items = {}
+			for _, isl in ipairs(Scan.islands) do
+				table.insert(items, { Text = isl.name, Value = isl.name })
+			end
+			if #items > 0 then islandDrop.SetOptions(items) end
+		end
+	end
+	if now >= refreshWeaponsAt then
+		refreshWeaponsAt = now + 5
+		pcall(refreshWeaponList)
+	end
+	if State.esp or State.mode == "frutas" then
+		if now >= nextScan.fruits then
+			nextScan.fruits = now + 1
+			pcall(actualizarFrutas)
+		end
+	end
+	if State.esp or State.espIslas then pcall(updateESP) end
+
+	if State.mode == "farm" then
+		ejecutar("farm", questTick)
+	elseif State.mode == "boss" then
+		ejecutar("boss", bossTick)
+	elseif State.mode == "frutas" then
+		ejecutar("frutas", frutaTick)
+	elseif State.mode == "chests" then
+		ejecutar("cofres", chestTick)
+	elseif State.mode == "travel" then
+		ejecutar("viaje", travelTick)
+	elseif Fly.on then
+		Combat.enRango = false
+		stopFly()
+	end
+
+	if now >= nextScan.diag and diagLabel then
+		nextScan.diag = now + 1
+		local dst, npcQ = "-", "-"
+		local _, hh = getChar()
+		if Quest.entry then
+			local d = Quest.entry.q
+			dst = string.format("%d, %d, %d", math.floor(d.X), math.floor(d.Y), math.floor(d.Z))
+		end
+		if hh then
+			local q, dq = npcQuestCerca(hh.Position)
+			if q then npcQ = string.format("%s · %d m", q.model.Name, math.floor(dq)) end
+		end
+		diagLabel.Text = string.format(
+			"Nivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nNivel misión: %d\nBajas: %d/%d\nCobros: %d\nNPC quest: %s\nDestino: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			tostring(playerLevel()), seaActual(), #Scan.enemies, #Scan.spawns,
+			#Scan.islands, tostring(State.mode), tostring(Quest.fase),
+			(Quest.entry and (Quest.entry.name ~= ""
+				and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob)
+				or ("[diálogo] " .. Quest.entry.mob)) or "-"),
+			(Quest.entry and Quest.entry.lv or 0),
+			Bajas.n, Quest.meta, Quest.recompensas, npcQ, dst,
+			CommF and "OK" or "FALTA",
+			(regAtk and regHit) and "OK" or "FALTAN",
+			Fly.on and "activo" or "off", lastError)
+	end
+end
+
+task.spawn(function()
+	while running do
+		task.wait(0.1)
+		pcall(tick)
+	end
+end)
+
+LP.CharacterAdded:Connect(function()
+	task.wait(1.2)
+	Fly.on = false
+	Fly.target = nil
+	if Fly.bv then
+		pcall(function() Fly.bv:Destroy() end)
+		Fly.bv = nil
+	end
+	Combat.enRango = false
+	Combat.lastAtk = 0
+	Quest.fase = "tomar"
+	Quest.obj = nil
+	Quest.objAt = 0
+	Quest.confirmada = false
+	Quest.npcAt = 0
+	Quest.npcUlt = 0
+	Quest.npcSub = 0
+	Quest.fallos = 0
+	Quest.adoptar = true
+	Quest.sinBajas = 0
+	Quest.prevBajas = 0
+	Farm.enemy = nil
+	Farm.filtro = ""
+	Farm.contar = false
+	reiniciarBajas()
+	if State.mode then startFly() end
+end)
+
+getgenv().KAB_Unload = function()
+	running = false
+	pcall(stopFly)
+	pcall(clearESP)
+	if gui and gui.Parent then gui:Destroy() end
+	getgenv().KAB_Unload = nil
+end
+
+--// ---------- interfaz ----------
+local function construirUI()
+	local function mk(cls, props, parent)
+		local o = Instance.new(cls)
+		if props then
+			for k, v in pairs(props) do o[k] = v end
+		end
+		if parent then o.Parent = parent end
+		return o
+	end
 	local function corner(o, r)
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0, r)
 		c.Parent = o
 		return c
 	end
-
 	local function stroke(o, color, thick, trans)
 		local s = Instance.new("UIStroke")
 		s.Color = color
@@ -2412,24 +2504,13 @@ do
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = Instance.new("ScreenGui")
-	gui.Name = "KAB_v71"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 999999
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = PG
+	gui = mk("ScreenGui", { Name = "KAB_v73", ResetOnSpawn = false, IgnoreGuiInset = true,
+		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
-	main = Instance.new("Frame")
-	main.Size = UDim2.fromOffset(mainW, mainH)
-	main.AnchorPoint = Vector2.new(0, 0)
-	main.Position = UDim2.fromOffset(
-		math.max(4, math.floor((camVp.X - mainW) / 2)),
-		math.max(4, math.floor((camVp.Y - mainH) / 2))
-	)
-	main.BackgroundColor3 = COL.bg
-	main.BorderSizePixel = 0
-	main.Parent = gui
+	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.fromOffset(math.max(4, math.floor((camVp.X - mainW) / 2)),
+			math.max(4, math.floor((camVp.Y - mainH) / 2))),
+		BackgroundColor3 = COL.bg, BorderSizePixel = 0 }, gui)
 	corner(main, 14)
 	stroke(main, COL.accent, 1.4, 0.25)
 
@@ -2437,192 +2518,87 @@ do
 		local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
 		w = w or main.AbsoluteSize.X
 		h = h or main.AbsoluteSize.Y
-		local x = math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w))
-		local y = math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
-		main.Position = UDim2.fromOffset(x, y)
+		main.Position = UDim2.fromOffset(
+			math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w)),
+			math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h)))
 	end
 
-	local header = Instance.new("Frame")
-	header.Size = UDim2.new(1, 0, 0, 42)
-	header.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	header.BorderSizePixel = 0
-	header.Parent = main
+	local header = mk("Frame", { Size = UDim2.new(1, 0, 0, 42),
+		BackgroundColor3 = Color3.fromRGB(16, 21, 34), BorderSizePixel = 0 }, main)
 	corner(header, 14)
 
-	local dragBar = Instance.new("TextButton")
-	dragBar.Size = UDim2.new(1, -84, 1, 0)
-	dragBar.BackgroundTransparency = 1
-	dragBar.Text = ""
-	dragBar.AutoButtonColor = false
-	dragBar.ZIndex = 1
-	dragBar.Parent = header
+	local dragBar = mk("TextButton", { Size = UDim2.new(1, -84, 1, 0), BackgroundTransparency = 1,
+		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -100, 1, 0)
-	title.Position = UDim2.fromOffset(16, 0)
-	title.BackgroundTransparency = 1
-	title.Text = "KAB HUB v7.1"
-	title.TextColor3 = COL.text
-	title.Font = Enum.Font.GothamBlack
-	title.TextSize = 16
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.ZIndex = 2
-	title.Parent = header
+	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
+		BackgroundTransparency = 1, Text = "KAB HUB v7.3", TextColor3 = COL.text,
+		Font = Enum.Font.GothamBlack, TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.fromOffset(30, 30)
-	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-	closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
-	closeBtn.BackgroundColor3 = COL.red
-	closeBtn.Text = "X"
-	closeBtn.TextColor3 = COL.text
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 13
-	closeBtn.AutoButtonColor = false
-	closeBtn.ZIndex = 3
-	closeBtn.Parent = header
+	local closeBtn = mk("TextButton", { Size = UDim2.fromOffset(30, 30),
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+		BackgroundColor3 = COL.red, Text = "X", TextColor3 = COL.text,
+		Font = Enum.Font.GothamBold, TextSize = 13, AutoButtonColor = false, ZIndex = 3 }, header)
 	corner(closeBtn, 8)
 
-	minBtn = Instance.new("TextButton")
-	minBtn.Size = UDim2.fromOffset(30, 30)
-	minBtn.AnchorPoint = Vector2.new(1, 0.5)
-	minBtn.Position = UDim2.new(1, -44, 0.5, 0)
-	minBtn.BackgroundColor3 = COL.card
-	minBtn.Text = "-"
-	minBtn.TextColor3 = COL.text
-	minBtn.Font = Enum.Font.GothamBold
-	minBtn.TextSize = 18
-	minBtn.AutoButtonColor = false
-	minBtn.ZIndex = 3
-	minBtn.Parent = header
+	minBtn = mk("TextButton", { Size = UDim2.fromOffset(30, 30),
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -44, 0.5, 0),
+		BackgroundColor3 = COL.card, Text = "-", TextColor3 = COL.text,
+		Font = Enum.Font.GothamBold, TextSize = 18, AutoButtonColor = false, ZIndex = 3 }, header)
 	corner(minBtn, 8)
 
-	tabsBar = Instance.new("ScrollingFrame")
-	tabsBar.Size = UDim2.new(0, 132, 1, -84)
-	tabsBar.Position = UDim2.fromOffset(10, 50)
-	tabsBar.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	tabsBar.BorderSizePixel = 0
-	tabsBar.ScrollBarThickness = 2
-	tabsBar.CanvasSize = UDim2.new(0, 0, 0, 0)
-	tabsBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	tabsBar.Parent = main
+	tabsBar = mk("ScrollingFrame", { Size = UDim2.new(0, 132, 1, -84),
+		Position = UDim2.fromOffset(10, 50), BackgroundColor3 = Color3.fromRGB(16, 21, 34),
+		BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
 	corner(tabsBar, 10)
+	mk("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+		PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, tabsBar)
+	mk("UIListLayout", { Padding = UDim.new(0, 6) }, tabsBar)
 
-	local tabPad = Instance.new("UIPadding")
-	tabPad.PaddingTop = UDim.new(0, 8)
-	tabPad.PaddingLeft = UDim.new(0, 8)
-	tabPad.PaddingRight = UDim.new(0, 8)
-	tabPad.PaddingBottom = UDim.new(0, 8)
-	tabPad.Parent = tabsBar
-
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.Padding = UDim.new(0, 6)
-	tabLayout.Parent = tabsBar
-
-	content = Instance.new("Frame")
-	content.Size = UDim2.new(1, -160, 1, -84)
-	content.Position = UDim2.fromOffset(150, 50)
-	content.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	content.BorderSizePixel = 0
-	content.ClipsDescendants = true
-	content.Parent = main
+	content = mk("Frame", { Size = UDim2.new(1, -160, 1, -84), Position = UDim2.fromOffset(150, 50),
+		BackgroundColor3 = Color3.fromRGB(16, 21, 34), BorderSizePixel = 0,
+		ClipsDescendants = true }, main)
 	corner(content, 10)
 	stroke(content, COL.stroke, 1, 0.5)
 
-	statusLabel = Instance.new("TextLabel")
-	statusLabel.Size = UDim2.new(1, -24, 0, 22)
-	statusLabel.Position = UDim2.new(0, 12, 1, -28)
-	statusLabel.BackgroundTransparency = 1
-	statusLabel.Text = "Listo"
-	statusLabel.TextColor3 = COL.gold
-	statusLabel.Font = Enum.Font.GothamBold
-	statusLabel.TextSize = 11
-	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-	statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	statusLabel.Parent = main
+	statusLabel = mk("TextLabel", { Size = UDim2.new(1, -24, 0, 22),
+		Position = UDim2.new(0, 12, 1, -28), BackgroundTransparency = 1, Text = "Listo",
+		TextColor3 = COL.gold, Font = Enum.Font.GothamBold, TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, main)
 
-	status = function(t)
-		if statusLabel and statusLabel.Parent then
-			statusLabel.Text = tostring(t)
-		end
-	end
+	local modal = mk("Frame", { Name = "KAB_Modal", Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45,
+		BorderSizePixel = 0, Visible = false, Active = true, ZIndex = 60 }, gui)
 
-	local modal = Instance.new("Frame")
-	modal.Name = "KAB_Modal"
-	modal.Size = UDim2.fromScale(1, 1)
-	modal.BackgroundColor3 = Color3.new(0, 0, 0)
-	modal.BackgroundTransparency = 0.45
-	modal.BorderSizePixel = 0
-	modal.Visible = false
-	modal.Active = true
-	modal.ZIndex = 60
-	modal.Parent = gui
-
-	local mbox = Instance.new("Frame")
-	mbox.Size = UDim2.fromOffset(320, 160)
-	mbox.AnchorPoint = Vector2.new(0.5, 0.5)
-	mbox.Position = UDim2.fromScale(0.5, 0.5)
-	mbox.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	mbox.BorderSizePixel = 0
-	mbox.ZIndex = 61
-	mbox.Parent = modal
+	local mbox = mk("Frame", { Size = UDim2.fromOffset(320, 160),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = Color3.fromRGB(16, 21, 34), BorderSizePixel = 0, ZIndex = 61 }, modal)
 	corner(mbox, 12)
 	stroke(mbox, COL.accent, 1.2, 0.3)
 
-	local mtext = Instance.new("TextLabel")
-	mtext.Size = UDim2.new(1, -32, 0, 76)
-	mtext.Position = UDim2.fromOffset(16, 14)
-	mtext.BackgroundTransparency = 1
-	mtext.Text = "¿Estás seguro que deseas eliminar el script de la pantalla?"
-	mtext.TextColor3 = COL.text
-	mtext.Font = Enum.Font.GothamSemibold
-	mtext.TextSize = 14
-	mtext.TextWrapped = true
-	mtext.TextXAlignment = Enum.TextXAlignment.Center
-	mtext.ZIndex = 62
-	mtext.Parent = mbox
+	mk("TextLabel", { Size = UDim2.new(1, -32, 0, 76), Position = UDim2.fromOffset(16, 14),
+		BackgroundTransparency = 1, Text = "¿Estás seguro que deseas eliminar el script de la pantalla?",
+		TextColor3 = COL.text, Font = Enum.Font.GothamSemibold, TextSize = 14,
+		TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 62 }, mbox)
 
-	local siBtn = Instance.new("TextButton")
-	siBtn.Size = UDim2.new(0.5, -24, 0, 40)
-	siBtn.Position = UDim2.new(0, 16, 1, -54)
-	siBtn.BackgroundColor3 = COL.red
-	siBtn.Text = "Confirmar"
-	siBtn.TextColor3 = COL.text
-	siBtn.Font = Enum.Font.GothamBold
-	siBtn.TextSize = 14
-	siBtn.AutoButtonColor = false
-	siBtn.ZIndex = 62
-	siBtn.Parent = mbox
+	local siBtn = mk("TextButton", { Size = UDim2.new(0.5, -24, 0, 40),
+		Position = UDim2.new(0, 16, 1, -54), BackgroundColor3 = COL.red, Text = "Confirmar",
+		TextColor3 = COL.text, Font = Enum.Font.GothamBold, TextSize = 14,
+		AutoButtonColor = false, ZIndex = 62 }, mbox)
 	corner(siBtn, 8)
 
-	local noBtn = Instance.new("TextButton")
-	noBtn.Size = UDim2.new(0.5, -24, 0, 40)
-	noBtn.Position = UDim2.new(0.5, 8, 1, -54)
-	noBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 78)
-	noBtn.Text = "Cancelar"
-	noBtn.TextColor3 = COL.text
-	noBtn.Font = Enum.Font.GothamBold
-	noBtn.TextSize = 14
-	noBtn.AutoButtonColor = false
-	noBtn.ZIndex = 62
-	noBtn.Parent = mbox
+	local noBtn = mk("TextButton", { Size = UDim2.new(0.5, -24, 0, 40),
+		Position = UDim2.new(0.5, 8, 1, -54), BackgroundColor3 = Color3.fromRGB(45, 55, 78),
+		Text = "Cancelar", TextColor3 = COL.text, Font = Enum.Font.GothamBold,
+		TextSize = 14, AutoButtonColor = false, ZIndex = 62 }, mbox)
 	corner(noBtn, 8)
-
-	local function mostrarModal(v)
-		modal.Visible = v and true or false
-	end
 
 	siBtn.MouseButton1Click:Connect(function()
 		if getgenv().KAB_Unload then getgenv().KAB_Unload() end
 	end)
-
-	noBtn.MouseButton1Click:Connect(function()
-		mostrarModal(false)
-	end)
-
-	closeBtn.MouseButton1Click:Connect(function()
-		mostrarModal(true)
-	end)
+	noBtn.MouseButton1Click:Connect(function() modal.Visible = false end)
+	closeBtn.MouseButton1Click:Connect(function() modal.Visible = true end)
 
 	local dragging, dragStart, startPos = false, nil, nil
 	dragBar.InputBegan:Connect(function(input)
@@ -2639,11 +2615,9 @@ do
 			or input.UserInputType == Enum.UserInputType.Touch then
 			local d = input.Position - dragStart
 			local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
-			local w = main.AbsoluteSize.X
-			local h = main.AbsoluteSize.Y
-			local x = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - w))
-			local y = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - h))
-			main.Position = UDim2.fromOffset(x, y)
+			main.Position = UDim2.fromOffset(
+				math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - main.AbsoluteSize.X)),
+				math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - main.AbsoluteSize.Y)))
 		end
 	end)
 	UIS.InputEnded:Connect(function(input)
@@ -2654,10 +2628,8 @@ do
 	end)
 
 	local pages, tabButtons = {}, {}
-	local activeTab = nil
 
 	local function selectTab(name)
-		activeTab = name
 		for k, p in pairs(pages) do p.Visible = (k == name) end
 		for k, b in pairs(tabButtons) do
 			b.BackgroundColor3 = (k == name) and Color3.fromRGB(30, 45, 78) or Color3.fromRGB(20, 26, 40)
@@ -2665,38 +2637,17 @@ do
 	end
 
 	local function addTab(name)
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1, 0, 0, 34)
-		b.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
-		b.Text = name
-		b.TextColor3 = COL.text
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 12
-		b.AutoButtonColor = false
-		b.Parent = tabsBar
+		local b = mk("TextButton", { Size = UDim2.new(1, 0, 0, 34),
+			BackgroundColor3 = Color3.fromRGB(20, 26, 40), Text = name, TextColor3 = COL.text,
+			Font = Enum.Font.GothamBold, TextSize = 12, AutoButtonColor = false }, tabsBar)
 		corner(b, 8)
-
-		local page = Instance.new("ScrollingFrame")
-		page.Size = UDim2.fromScale(1, 1)
-		page.BackgroundTransparency = 1
-		page.BorderSizePixel = 0
-		page.ScrollBarThickness = 4
-		page.CanvasSize = UDim2.new(0, 0, 0, 0)
-		page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-		page.Visible = false
-		page.Parent = content
-
-		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0, 10)
-		pad.PaddingBottom = UDim.new(0, 34)
-		pad.PaddingLeft = UDim.new(0, 10)
-		pad.PaddingRight = UDim.new(0, 10)
-		pad.Parent = page
-
-		local lay = Instance.new("UIListLayout")
-		lay.Padding = UDim.new(0, 8)
-		lay.Parent = page
-
+		local page = mk("ScrollingFrame", { Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+			CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			Visible = false }, content)
+		mk("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 34),
+			PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, page)
+		mk("UIListLayout", { Padding = UDim.new(0, 8) }, page)
 		pages[name] = page
 		tabButtons[name] = b
 		b.MouseButton1Click:Connect(function() selectTab(name) end)
@@ -2704,67 +2655,33 @@ do
 	end
 
 	local function addHeader(parent, text)
-		local l = Instance.new("TextLabel")
-		l.Size = UDim2.new(1, 0, 0, 16)
-		l.BackgroundTransparency = 1
-		l.Text = text
-		l.TextColor3 = COL.gold
-		l.Font = Enum.Font.GothamBlack
-		l.TextSize = 11
-		l.TextXAlignment = Enum.TextXAlignment.Left
-		l.Parent = parent
-		return l
+		mk("TextLabel", { Size = UDim2.new(1, 0, 0, 16), BackgroundTransparency = 1,
+			Text = text, TextColor3 = COL.gold, Font = Enum.Font.GothamBlack,
+			TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left }, parent)
 	end
 
 	local function addToggle(parent, t, desc, callback)
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, 0, 0, 54)
-		card.BackgroundColor3 = COL.card
-		card.BorderSizePixel = 0
-		card.Parent = parent
+		local card = mk("Frame", { Size = UDim2.new(1, 0, 0, 54),
+			BackgroundColor3 = COL.card, BorderSizePixel = 0 }, parent)
 		corner(card, 8)
 		local line = stroke(card, COL.stroke, 1, 0.5)
+		mk("TextLabel", { Size = UDim2.new(1, -80, 0, 18), Position = UDim2.fromOffset(12, 8),
+			BackgroundTransparency = 1, Text = t, TextColor3 = COL.text,
+			Font = Enum.Font.GothamBold, TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left }, card)
+		mk("TextLabel", { Size = UDim2.new(1, -80, 0, 26), Position = UDim2.fromOffset(12, 26),
+			BackgroundTransparency = 1, Text = desc, TextColor3 = COL.dim,
+			Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left }, card)
 
-		local tl = Instance.new("TextLabel")
-		tl.Size = UDim2.new(1, -80, 0, 18)
-		tl.Position = UDim2.fromOffset(12, 8)
-		tl.BackgroundTransparency = 1
-		tl.Text = t
-		tl.TextColor3 = COL.text
-		tl.Font = Enum.Font.GothamBold
-		tl.TextSize = 13
-		tl.TextXAlignment = Enum.TextXAlignment.Left
-		tl.Parent = card
-
-		local dl = Instance.new("TextLabel")
-		dl.Size = UDim2.new(1, -80, 0, 26)
-		dl.Position = UDim2.fromOffset(12, 26)
-		dl.BackgroundTransparency = 1
-		dl.Text = desc
-		dl.TextColor3 = COL.dim
-		dl.Font = Enum.Font.Gotham
-		dl.TextSize = 10
-		dl.TextWrapped = true
-		dl.TextXAlignment = Enum.TextXAlignment.Left
-		dl.Parent = card
-
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.fromOffset(46, 24)
-		btn.AnchorPoint = Vector2.new(1, 0.5)
-		btn.Position = UDim2.new(1, -12, 0.5, 0)
-		btn.BackgroundColor3 = Color3.fromRGB(45, 55, 76)
-		btn.Text = ""
-		btn.AutoButtonColor = false
-		btn.Parent = card
+		local btn = mk("TextButton", { Size = UDim2.fromOffset(46, 24),
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+			BackgroundColor3 = Color3.fromRGB(45, 55, 76), Text = "",
+			AutoButtonColor = false }, card)
 		corner(btn, 12)
-
-		local knob = Instance.new("Frame")
-		knob.Size = UDim2.fromOffset(18, 18)
-		knob.AnchorPoint = Vector2.new(0, 0.5)
-		knob.Position = UDim2.new(0, 3, 0.5, 0)
-		knob.BackgroundColor3 = COL.text
-		knob.BorderSizePixel = 0
-		knob.Parent = btn
+		local knob = mk("Frame", { Size = UDim2.fromOffset(18, 18),
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0),
+			BackgroundColor3 = COL.text, BorderSizePixel = 0 }, btn)
 		corner(knob, 9)
 
 		local api = { Value = false }
@@ -2772,11 +2689,9 @@ do
 			v = v and true or false
 			api.Value = v
 			TweenService:Create(btn, TweenInfo.new(0.15), {
-				BackgroundColor3 = v and COL.green or Color3.fromRGB(45, 55, 76),
-			}):Play()
+				BackgroundColor3 = v and COL.green or Color3.fromRGB(45, 55, 76) }):Play()
 			TweenService:Create(knob, TweenInfo.new(0.15), {
-				Position = v and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
-			}):Play()
+				Position = v and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0) }):Play()
 			line.Transparency = v and 0.15 or 0.5
 			if not silent and callback then
 				local ok, err = pcall(callback, v)
@@ -2788,57 +2703,28 @@ do
 	end
 
 	local function addDropdown(parent, placeholder, openH)
-		local box = Instance.new("Frame")
-		box.Size = UDim2.new(1, 0, 0, 36)
-		box.BackgroundColor3 = COL.card
-		box.BorderSizePixel = 0
-		box.ClipsDescendants = true
-		box.Parent = parent
+		local box = mk("Frame", { Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = COL.card,
+			BorderSizePixel = 0, ClipsDescendants = true }, parent)
 		corner(box, 8)
 		stroke(box, COL.stroke, 1, 0.45)
 
-		local head = Instance.new("TextButton")
-		head.Size = UDim2.new(1, 0, 0, 36)
-		head.BackgroundTransparency = 1
-		head.Text = ""
-		head.Parent = box
+		local head = mk("TextButton", { Size = UDim2.new(1, 0, 0, 36),
+			BackgroundTransparency = 1, Text = "" }, box)
+		local label = mk("TextLabel", { Size = UDim2.new(1, -40, 1, 0),
+			Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = placeholder,
+			TextColor3 = COL.text, Font = Enum.Font.GothamBold, TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd }, head)
+		local arrow = mk("TextLabel", { Size = UDim2.fromOffset(24, 36),
+			Position = UDim2.new(1, -28, 0, 0), BackgroundTransparency = 1, Text = "v",
+			TextColor3 = COL.gold, Font = Enum.Font.GothamBold, TextSize = 12 }, head)
 
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, -40, 1, 0)
-		label.Position = UDim2.fromOffset(12, 0)
-		label.BackgroundTransparency = 1
-		label.Text = placeholder
-		label.TextColor3 = COL.text
-		label.Font = Enum.Font.GothamBold
-		label.TextSize = 12
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.TextTruncate = Enum.TextTruncate.AtEnd
-		label.Parent = head
-
-		local arrow = Instance.new("TextLabel")
-		arrow.Size = UDim2.fromOffset(24, 36)
-		arrow.Position = UDim2.new(1, -28, 0, 0)
-		arrow.BackgroundTransparency = 1
-		arrow.Text = "v"
-		arrow.TextColor3 = COL.gold
-		arrow.Font = Enum.Font.GothamBold
-		arrow.TextSize = 12
-		arrow.Parent = head
-
-		local list = Instance.new("ScrollingFrame")
-		list.Size = UDim2.new(1, -12, 0, openH - 44)
-		list.Position = UDim2.fromOffset(6, 38)
-		list.BackgroundTransparency = 1
-		list.BorderSizePixel = 0
-		list.ScrollBarThickness = 3
-		list.CanvasSize = UDim2.new(0, 0, 0, 0)
-		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-		list.Parent = box
-
-		local lay = Instance.new("UIListLayout")
-		lay.Padding = UDim.new(0, 4)
-		lay.SortOrder = Enum.SortOrder.LayoutOrder
-		lay.Parent = list
+		local list = mk("ScrollingFrame", { Size = UDim2.new(1, -12, 0, openH - 44),
+			Position = UDim2.fromOffset(6, 38), BackgroundTransparency = 1, BorderSizePixel = 0,
+			ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y }, box)
+		mk("UIListLayout", { Padding = UDim.new(0, 4),
+			SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 		local open = false
 		local api = { Value = nil, OnSelect = nil }
@@ -2847,8 +2733,7 @@ do
 			open = v
 			arrow.Text = v and "^" or "v"
 			TweenService:Create(box, TweenInfo.new(0.15), {
-				Size = UDim2.new(1, 0, 0, v and openH or 36),
-			}):Play()
+				Size = UDim2.new(1, 0, 0, v and openH or 36) }):Play()
 		end
 
 		head.MouseButton1Click:Connect(function() setOpen(not open) end)
@@ -2858,28 +2743,16 @@ do
 				if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
 			end
 			if #items == 0 then
-				local e = Instance.new("TextLabel")
-				e.Size = UDim2.new(1, -6, 0, 26)
-				e.BackgroundTransparency = 1
-				e.Text = "Nada detectado"
-				e.TextColor3 = COL.dim
-				e.Font = Enum.Font.Gotham
-				e.TextSize = 12
-				e.TextXAlignment = Enum.TextXAlignment.Left
-				e.Parent = list
+				mk("TextLabel", { Size = UDim2.new(1, -6, 0, 26), BackgroundTransparency = 1,
+					Text = "Nada detectado", TextColor3 = COL.dim, Font = Enum.Font.Gotham,
+					TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, list)
 				return
 			end
 			for i, item in ipairs(items) do
-				local b = Instance.new("TextButton")
-				b.Size = UDim2.new(1, -6, 0, 28)
-				b.BackgroundColor3 = Color3.fromRGB(28, 36, 56)
-				b.Text = "  " .. item.Text
-				b.TextColor3 = COL.text
-				b.Font = Enum.Font.GothamMedium
-				b.TextSize = 12
-				b.TextXAlignment = Enum.TextXAlignment.Left
-				b.LayoutOrder = i
-				b.Parent = list
+				local b = mk("TextButton", { Size = UDim2.new(1, -6, 0, 28),
+					BackgroundColor3 = Color3.fromRGB(28, 36, 56), Text = "  " .. item.Text,
+					TextColor3 = COL.text, Font = Enum.Font.GothamMedium, TextSize = 12,
+					TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i }, list)
 				corner(b, 6)
 				b.MouseButton1Click:Connect(function()
 					api.Value = item.Value
@@ -2895,34 +2768,17 @@ do
 	end
 
 	local function addSegment(parent, t, options, callback)
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, 0, 0, 72)
-		card.BackgroundColor3 = COL.card
-		card.BorderSizePixel = 0
-		card.Parent = parent
+		local card = mk("Frame", { Size = UDim2.new(1, 0, 0, 72),
+			BackgroundColor3 = COL.card, BorderSizePixel = 0 }, parent)
 		corner(card, 8)
-
-		local tl = Instance.new("TextLabel")
-		tl.Size = UDim2.new(1, -24, 0, 18)
-		tl.Position = UDim2.fromOffset(12, 8)
-		tl.BackgroundTransparency = 1
-		tl.Text = t
-		tl.TextColor3 = COL.text
-		tl.Font = Enum.Font.GothamBold
-		tl.TextSize = 12
-		tl.TextXAlignment = Enum.TextXAlignment.Left
-		tl.Parent = card
-
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, -24, 0, 32)
-		row.Position = UDim2.fromOffset(12, 32)
-		row.BackgroundTransparency = 1
-		row.Parent = card
-
-		local lay = Instance.new("UIListLayout")
-		lay.FillDirection = Enum.FillDirection.Horizontal
-		lay.Padding = UDim.new(0, 6)
-		lay.Parent = row
+		mk("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 8),
+			BackgroundTransparency = 1, Text = t, TextColor3 = COL.text,
+			Font = Enum.Font.GothamBold, TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left }, card)
+		local row = mk("Frame", { Size = UDim2.new(1, -24, 0, 32),
+			Position = UDim2.fromOffset(12, 32), BackgroundTransparency = 1 }, card)
+		mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0, 6) }, row)
 
 		local btns = {}
 		local function apply(key)
@@ -2932,15 +2788,10 @@ do
 			if callback then pcall(callback, key) end
 		end
 		for _, op in ipairs(options) do
-			local b = Instance.new("TextButton")
-			b.Size = UDim2.new(1 / #options, -6, 1, 0)
-			b.BackgroundColor3 = Color3.fromRGB(24, 30, 46)
-			b.Text = op.Text
-			b.TextColor3 = COL.text
-			b.Font = Enum.Font.GothamBold
-			b.TextSize = 11
-			b.AutoButtonColor = false
-			b.Parent = row
+			local b = mk("TextButton", { Size = UDim2.new(1 / #options, -6, 1, 0),
+				BackgroundColor3 = Color3.fromRGB(24, 30, 46), Text = op.Text,
+				TextColor3 = COL.text, Font = Enum.Font.GothamBold, TextSize = 11,
+				AutoButtonColor = false }, row)
 			corner(b, 7)
 			btns[op.Key] = b
 			b.MouseButton1Click:Connect(function() apply(op.Key) end)
@@ -2948,7 +2799,6 @@ do
 		return apply
 	end
 
-	--// pestañas
 	local farmPage = addTab("Farmeo")
 	addHeader(farmPage, "ARMA")
 	weaponDrop = addDropdown(farmPage, "Elegir arma", 150)
@@ -2957,8 +2807,8 @@ do
 		ensureWeapon()
 	end
 	addHeader(farmPage, "FARMEO")
-	local farmToggle = addToggle(farmPage, "Farmeo automático",
-		"Detecta el Sea, elige el mob real de tu nivel y toma la misión.",
+	addToggle(farmPage, "Farmeo automático",
+		"Detecta el Sea, elige la misión de tu nivel y la completa.",
 		function(v)
 			if v then
 				State.mode = "farm"
@@ -3000,7 +2850,7 @@ do
 		end)
 
 	addHeader(farmPage, "AUTO JEFES")
-	local bossToggle = addToggle(farmPage, "Auto jefes",
+	addToggle(farmPage, "Auto jefes",
 		"Vuela al jefe vivo de tu nivel y le pega hasta matarlo.",
 		function(v)
 			if v then
@@ -3019,24 +2869,10 @@ do
 		{ Key = "0", Text = "+0" },
 		{ Key = "100", Text = "+100" },
 		{ Key = "200", Text = "+200" },
-	}, function(k)
-		State.margenJefe = tonumber(k) or 0
-	end)
-	local infoJefes = Instance.new("TextLabel")
-	infoJefes.Size = UDim2.new(1, 0, 0, 40)
-	infoJefes.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	infoJefes.BorderSizePixel = 0
-	infoJefes.Text = "Solo ataca jefes con nivel menor o igual al tuyo."
-	infoJefes.TextColor3 = COL.dim
-	infoJefes.Font = Enum.Font.Gotham
-	infoJefes.TextSize = 10
-	infoJefes.TextWrapped = true
-	infoJefes.TextXAlignment = Enum.TextXAlignment.Left
-	infoJefes.Parent = farmPage
-	corner(infoJefes, 6)
+	}, function(k) State.margenJefe = tonumber(k) or 0 end)
 
 	addHeader(farmPage, "AUTO FRUTAS")
-	local frutaToggle = addToggle(farmPage, "Auto frutas",
+	addToggle(farmPage, "Auto frutas",
 		"Vuela a las frutas tiradas en el mar y las recoge.",
 		function(v)
 			if v then
@@ -3051,22 +2887,10 @@ do
 				status("Auto frutas apagado")
 			end
 		end)
-	local infoFrutas = Instance.new("TextLabel")
-	infoFrutas.Size = UDim2.new(1, 0, 0, 54)
-	infoFrutas.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	infoFrutas.BorderSizePixel = 0
-	infoFrutas.Text = "Busca frutas tiradas en todo el mar (sea 1, 2 o 3), vuela a la más cercana y la toca para recogerla."
-	infoFrutas.TextColor3 = COL.dim
-	infoFrutas.Font = Enum.Font.Gotham
-	infoFrutas.TextSize = 10
-	infoFrutas.TextWrapped = true
-	infoFrutas.TextXAlignment = Enum.TextXAlignment.Left
-	infoFrutas.Parent = farmPage
-	corner(infoFrutas, 6)
 
 	local chestPage = addTab("Cofres")
 	addHeader(chestPage, "COFRES")
-	local chestToggle = addToggle(chestPage, "Auto cofres",
+	addToggle(chestPage, "Auto cofres",
 		"Recorre el mapa entero abriendo todos los cofres.",
 		function(v)
 			if v then
@@ -3081,29 +2905,21 @@ do
 				status("Cofres apagado")
 			end
 		end)
-	local infoCofres = Instance.new("TextLabel")
-	infoCofres.Size = UDim2.new(1, 0, 0, 54)
-	infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	infoCofres.BorderSizePixel = 0
-	infoCofres.Text = "Solo cofres reales (Chest/Cofre). Si un cofre no responde al primer toque, se pega a él y reintenta."
-	infoCofres.TextColor3 = COL.dim
-	infoCofres.Font = Enum.Font.Gotham
-	infoCofres.TextSize = 10
-	infoCofres.TextWrapped = true
-	infoCofres.TextXAlignment = Enum.TextXAlignment.Left
-	infoCofres.Parent = chestPage
-	corner(infoCofres, 6)
+	mk("TextLabel", { Size = UDim2.new(1, 0, 0, 54), BackgroundColor3 = Color3.fromRGB(16, 21, 34),
+		BorderSizePixel = 0, Text = "Solo cofres reales (Chest/Cofre). Si no responde al primer toque, se pega y reintenta.",
+		TextColor3 = COL.dim, Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left }, chestPage)
 
 	local espPage = addTab("ESP")
 	addHeader(espPage, "FRUTAS")
-	local espFrutas = addToggle(espPage, "ESP de frutas",
-		"Muestra las frutas tiradas en todo el mar con nombre y distancia.",
+	addToggle(espPage, "ESP de frutas",
+		"Muestra las frutas tiradas con nombre y distancia.",
 		function(v)
 			State.esp = v
 			if not v then limpiarFrutas() end
 		end)
 	addHeader(espPage, "ISLAS")
-	local espIslas = addToggle(espPage, "ESP de islas",
+	addToggle(espPage, "ESP de islas",
 		"Muestra todas las islas del mar con su distancia.",
 		function(v)
 			State.espIslas = v
@@ -3144,241 +2960,31 @@ do
 	local setPage = addTab("Ajustes")
 	addHeader(setPage, "VUELO")
 	addSegment(setPage, "Velocidad", {
-		{ Key = "low", Text = "Lenta" },
-		{ Key = "mid", Text = "Normal" },
-		{ Key = "high", Text = "Rápida" },
-	}, function(k)
-		State.speed = ({ low = 90, mid = 170, high = 260 })[k]
-	end)
+		{ Key = "low", Text = "Lenta" }, { Key = "mid", Text = "Normal" }, { Key = "high", Text = "Rápida" },
+	}, function(k) State.speed = ({ low = 90, mid = 170, high = 260 })[k] end)
 	addSegment(setPage, "Altura", {
-		{ Key = "low", Text = "Baja" },
-		{ Key = "mid", Text = "Normal" },
-		{ Key = "high", Text = "Alta" },
-	}, function(k)
-		State.altura = ({ low = 18, mid = 45, high = 90 })[k]
-	end)
+		{ Key = "low", Text = "Baja" }, { Key = "mid", Text = "Normal" }, { Key = "high", Text = "Alta" },
+	}, function(k) State.altura = ({ low = 18, mid = 45, high = 90 })[k] end)
 	addSegment(setPage, "Altura de combate", {
-		{ Key = "low", Text = "5" },
-		{ Key = "mid", Text = "8" },
-		{ Key = "high", Text = "12" },
-	}, function(k)
-		State.alturaCombate = ({ low = 5, mid = 8, high = 12 })[k]
-	end)
+		{ Key = "low", Text = "5" }, { Key = "mid", Text = "8" }, { Key = "high", Text = "12" },
+	}, function(k) State.alturaCombate = ({ low = 5, mid = 8, high = 12 })[k] end)
 	addHeader(setPage, "COMBATE")
 	addToggle(setPage, "Usar habilidades Z/X/C/V",
 		"Apagado por defecto: el farm golpea por remoto, como el juego.",
 		function(v) State.skills = v end)
 	addHeader(setPage, "DIAGNÓSTICO")
-	diagLabel = Instance.new("TextLabel")
-	diagLabel.Size = UDim2.new(1, 0, 0, 300)
-	diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-	diagLabel.BorderSizePixel = 0
-	diagLabel.Text = "midiendo..."
-	diagLabel.TextColor3 = COL.dim
-	diagLabel.Font = Enum.Font.Code
-	diagLabel.TextSize = 10
-	diagLabel.TextWrapped = true
-	diagLabel.TextXAlignment = Enum.TextXAlignment.Left
-	diagLabel.TextYAlignment = Enum.TextYAlignment.Top
-	diagLabel.Parent = setPage
+	diagLabel = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 300),
+		BackgroundColor3 = Color3.fromRGB(16, 21, 34), BorderSizePixel = 0, Text = "midiendo...",
+		TextColor3 = COL.dim, Font = Enum.Font.Code, TextSize = 10, TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top }, setPage)
 	corner(diagLabel, 6)
 
 	selectTab("Farmeo")
 end
 
---// ---------- atacante ----------
-task.spawn(function()
-	while running do
-		task.wait(CONFIG.AtaqueCada)
-		if Combat.enRango and (State.mode == "farm" or State.mode == "boss") then
-			local _, hrp = getChar()
-			if hrp then
-				atacarZona(hrp.Position, CONFIG.RadioAtaque,
-					(State.mode == "farm") and (Farm.filtro or "") or nil)
-			end
-		end
-	end
-end)
-
---// ---------- bucle principal ----------
-local nextScan = { enemies = 0, spawns = 0, fruits = 0, islands = 0, diag = 0 }
-local refreshWeaponsAt = 0
-local weaponSig = ""
-
-local function refreshWeaponList()
-	local items, frutas, names = {}, {}, {}
-	local c = LP.Character
-	local bp = LP:FindFirstChild("Backpack")
-	for _, cont in ipairs({ c, bp }) do
-		if cont then
-			for _, t in ipairs(cont:GetChildren()) do
-				if t:IsA("Tool") then
-					table.insert(items, { Text = t.Name, Value = t.Name })
-					table.insert(names, t.Name)
-					local tip = string.lower(tostring(t.ToolTip or ""))
-					if string.find(tip, "fruit", 1, true) then
-						table.insert(frutas, t.Name)
-					end
-				end
-			end
-		end
-	end
-	local firma = table.concat(names, "|")
-	if firma ~= weaponSig then
-		weaponSig = firma
-		weaponDrop.SetOptions(items)
-	end
-	if not State.weapon and #items > 0 then
-		State.weapon = frutas[1] or items[1].Value
-		weaponDrop.SetText(State.weapon)
-		ensureWeapon()
-	end
+pcall(construirUI)
+minBtn = minBtn or Instance.new("TextButton")
+if minBtn and minBtn.Parent then
+	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-
-local function tick()
-	local now = os.clock()
-	if now >= nextScan.enemies then
-		nextScan.enemies = now + 1
-		pcall(refreshEnemies)
-	end
-	if now >= nextScan.spawns then
-		nextScan.spawns = now + 4
-		pcall(refreshSpawns)
-	end
-	if now >= nextScan.islands then
-		nextScan.islands = now + 10
-		pcall(refreshIslands)
-		local items = {}
-		for _, isl in ipairs(Scan.islands) do
-			table.insert(items, { Text = isl.name, Value = isl.name })
-		end
-		if #items > 0 then islandDrop.SetOptions(items) end
-	end
-	if now >= refreshWeaponsAt then
-		refreshWeaponsAt = now + 5
-		pcall(refreshWeaponList)
-	end
-	if State.esp or State.mode == "frutas" then
-		if now >= nextScan.fruits then
-			nextScan.fruits = now + 1
-			pcall(actualizarFrutas)
-		end
-	end
-	if State.esp or State.espIslas then pcall(updateESP) end
-
-	if State.mode == "farm" then
-		pcall(questTick)
-	elseif State.mode == "boss" then
-		pcall(bossTick)
-	elseif State.mode == "frutas" then
-		pcall(frutaTick)
-	elseif State.mode == "chests" then
-		pcall(chestTick)
-	elseif State.mode == "travel" then
-		pcall(travelTick)
-	elseif Fly.on then
-		Combat.enRango = false
-		stopFly()
-	end
-
-	if now >= nextScan.diag then
-		nextScan.diag = now + 1
-		local npcD = "-"
-		local dst = "-"
-		if Quest.entry then
-			local _, h = getChar()
-			if h then
-				npcD = string.format("%d m", math.floor((Quest.entry.q - h.Position).Magnitude))
-			end
-			local d = Quest.entry.q
-			dst = string.format("%d, %d, %d", math.floor(d.X), math.floor(d.Y), math.floor(d.Z))
-		end
-		local npcQ = "-"
-		local _, hh = getChar()
-		if hh then
-			local q, dq = npcQuestCerca(hh.Position)
-			if q then
-				npcQ = string.format("%s · %d m", q.model.Name, math.floor(dq))
-			end
-		end
-		diagLabel.Text = string.format(
-			"Nivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nNivel misión: %d\nBajas: %d/%d\nCobros: %d\nNPC quest: %s\nDestino: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
-			tostring(playerLevel()), seaActual(), #Scan.enemies, #Scan.spawns,
-			#Scan.islands, tostring(State.mode),
-			tostring(Quest.fase),
-			(Quest.entry and (Quest.entry.name ~= ""
-				and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob)
-				or ("[diálogo] " .. Quest.entry.mob)) or "-"),
-			(Quest.entry and Quest.entry.lv or 0),
-			Bajas.n, Quest.meta,
-			Quest.recompensas,
-			npcQ,
-			dst,
-			CommF and "OK" or "FALTA",
-			(regAtk and regHit) and "OK" or "FALTAN",
-			Fly.on and "activo" or "off",
-			lastError
-		)
-	end
-end
-
-task.spawn(function()
-	while running do
-		task.wait(0.1)
-		local ok, err = pcall(tick)
-		if not ok then
-			lastError = tostring(err)
-			status("Error: " .. lastError)
-		end
-	end
-end)
-
-LP.CharacterAdded:Connect(function()
-	task.wait(1.2)
-	Fly.on = false
-	Fly.target = nil
-	if Fly.bv then
-		pcall(function() Fly.bv:Destroy() end)
-		Fly.bv = nil
-	end
-	Combat.enRango = false
-	Combat.lastAtk = 0
-	Quest.fase = "tomar"
-	Quest.obj = nil
-	Quest.objAt = 0
-	Quest.confirmada = false
-	Quest.npcAt = 0
-	Quest.npcUlt = 0
-	Quest.npcSub = 0
-	Quest.fallos = 0
-	Quest.adoptar = true
-	Quest.sinBajas = 0
-	Quest.prevBajas = 0
-	Farm.enemy = nil
-	Farm.filtro = ""
-	Farm.contar = false
-	reiniciarBajas()
-	if State.mode then startFly() end
-end)
-
---// ---------- minimizar / cerrar ----------
-setMinimized = function(v)
-	minimized = v and true or false
-	tabsBar.Visible = not minimized
-	content.Visible = not minimized
-	statusLabel.Visible = not minimized
-	main.Size = minimized and UDim2.fromOffset(mainW, 42) or UDim2.fromOffset(mainW, mainH)
-	minBtn.Text = minimized and "+" or "-"
-	clampPanel(mainW, minimized and 42 or mainH)
-end
-minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
-
-getgenv().KAB_Unload = function()
-	running = false
-	pcall(stopFly)
-	pcall(clearESP)
-	if gui and gui.Parent then gui:Destroy() end
-	getgenv().KAB_Unload = nil
-end
-
-status("KAB HUB v7.1 cargado")
+status("KAB HUB v7.3 cargado")
