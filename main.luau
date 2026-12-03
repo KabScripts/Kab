@@ -1,4 +1,4 @@
---// KAB HUB v7.3 · Blox Fruits · archivo único
+--// KAB HUB v7.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -30,7 +30,7 @@ local State = { mode = nil, esp = false, espIslas = false, skills = false, autoM
 	altura = CONFIG.Altura }
 local Scan = { enemies = {}, spawns = {}, fruits = {}, islands = {} }
 local nombresJefe, nivelesJefe = {}, {}
-local running, lastError = true, ""
+local running, lastError, latido = true, "", 0
 
 local gui, main, mainW, mainH, clampPanel, statusLabel, minBtn, tabsBar, content
 local diagLabel, weaponDrop, islandDrop, travelToggle
@@ -862,14 +862,24 @@ do
 	if not CommF then CommF = RS:FindFirstChild("CommF_", true) end
 end
 
+-- invokeCommF con TIEMPO LÍMITE: nunca puede colgar el bucle principal
 local function invokeCommF(...)
 	if not CommF then return nil end
 	local args = { ... }
-	local ok, res = pcall(function()
-		return CommF:InvokeServer(table.unpack(args))
+	local hecho, res = false, nil
+	task.spawn(function()
+		local ok, r = pcall(function()
+			return CommF:InvokeServer(table.unpack(args))
+		end)
+		if ok then res = r end
+		hecho = true
 	end)
-	if ok then return res end
-	return nil
+	local t0 = os.clock()
+	while not hecho and os.clock() - t0 < 1.5 do
+		task.wait(0.05)
+	end
+	if not hecho then return nil end
+	return res
 end
 
 local function QA(sea, lv, name, idx, mob, qx, qy, qz, mx, my, mz)
@@ -1085,21 +1095,29 @@ local function refrescarNPCQuests()
 	NPCQ.at = os.clock()
 end
 
-local MejorNPC = { nombre = nil, at = 0 }
+-- NO BLOQUEANTE: la consulta al remoto se hace en segundo plano
+local MejorNPC = { nombre = nil, at = 0, ocupado = false }
 local function preguntarMejorNPC()
-	if os.clock() - MejorNPC.at < 6 then return MejorNPC.nombre end
-	MejorNPC.at = os.clock()
-	local rem = RS:FindFirstChild("Remotes")
-	local r = rem and rem:FindFirstChild("GetBestQuestNPC")
-	if not r then return nil end
-	local ok, res = pcall(function() return r:InvokeServer() end)
-	if not ok then return nil end
-	if type(res) == "string" then
-		MejorNPC.nombre = res
-	elseif type(res) == "table" then
-		MejorNPC.nombre = tostring(res.Name or res[1] or "")
-	elseif typeof(res) == "Instance" then
-		MejorNPC.nombre = res.Name
+	if not MejorNPC.ocupado and os.clock() - MejorNPC.at > 15 then
+		MejorNPC.at = os.clock()
+		local rem = RS:FindFirstChild("Remotes")
+		local r = rem and rem:FindFirstChild("GetBestQuestNPC")
+		if r then
+			MejorNPC.ocupado = true
+			task.spawn(function()
+				local ok, res = pcall(function() return r:InvokeServer() end)
+				if ok then
+					if type(res) == "string" then
+						MejorNPC.nombre = res
+					elseif type(res) == "table" then
+						MejorNPC.nombre = tostring(res.Name or res[1] or "")
+					elseif typeof(res) == "Instance" then
+						MejorNPC.nombre = res.Name
+					end
+				end
+				MejorNPC.ocupado = false
+			end)
+		end
 	end
 	return MejorNPC.nombre
 end
@@ -1180,9 +1198,6 @@ local function elegirObjetivoQuest()
 	local mar = seaActual()
 	local ahora = os.clock()
 
-	-- ===== MISMA LÓGICA QUE EN SEA 2 =====
-	-- Tabla + CommF:StartQuest. Se elige la misión de nivel más alto
-	-- que el jugador ya pueda hacer y cuyo mob exista de verdad.
 	local entry = nil
 	local masBaja, masBajaLv = nil, math.huge
 
@@ -1221,7 +1236,6 @@ local function elegirObjetivoQuest()
 		return { spawn = spawn, entry = entry }
 	end
 
-	-- Solo si la tabla no tiene ninguna misión válida: camino por diálogo
 	local mejorReal = mejorSpawnPorNivel(nivel)
 	if mejorReal then
 		return { spawn = mejorReal, entry = {
@@ -1310,7 +1324,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v73" then return true end
+		if p.Name == "KAB_v74" then return true end
 		p = p.Parent
 	end
 	return false
@@ -2358,6 +2372,7 @@ end
 
 local function tick()
 	local now = os.clock()
+	latido = latido + 1
 	if now >= nextScan.enemies then
 		nextScan.enemies = now + 1
 		pcall(refreshEnemies)
@@ -2417,8 +2432,8 @@ local function tick()
 			if q then npcQ = string.format("%s · %d m", q.model.Name, math.floor(dq)) end
 		end
 		diagLabel.Text = string.format(
-			"Nivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nNivel misión: %d\nBajas: %d/%d\nCobros: %d\nNPC quest: %s\nDestino: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
-			tostring(playerLevel()), seaActual(), #Scan.enemies, #Scan.spawns,
+			"Latido: %d\nNivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nNivel misión: %d\nBajas: %d/%d\nCobros: %d\nNPC quest: %s\nDestino: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			latido, tostring(playerLevel()), seaActual(), #Scan.enemies, #Scan.spawns,
 			#Scan.islands, tostring(State.mode), tostring(Quest.fase),
 			(Quest.entry and (Quest.entry.name ~= ""
 				and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob)
@@ -2504,7 +2519,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v73", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v74", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2531,7 +2546,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v7.3", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v7.4", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2983,8 +2998,7 @@ local function construirUI()
 end
 
 pcall(construirUI)
-minBtn = minBtn or Instance.new("TextButton")
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v7.3 cargado")
+status("KAB HUB v7.4 cargado")
