@@ -1,4 +1,4 @@
---// KAB HUB v6.3 · Blox Fruits · archivo único
+--// KAB HUB v6.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -1106,9 +1106,46 @@ local QUESTS = {
 	QA(3, 2575, "TikiQuest3", 2, "Skull Slayer", -16665.19, 104.60, 1579.69, -16811.57, 84.63, 1542.24),
 }
 
+--// ---------- detección de Sea ----------
+local SEA = 0
+local seaAt = 0
+
+local function detectarSea()
+	local id = game.PlaceId
+	if id == 2753915549 then return 1 end
+	if id == 4442272183 then return 2 end
+	if id == 7449423635 then return 3 end
+	local mapa = WS:FindFirstChild("Map")
+	if mapa then
+		local marcas = {
+			{ 1, { "Jungle", "Pirate Village", "Desert", "Snow Island", "Marine Fortress",
+				"Skylands", "Prison", "Colosseum", "Magma Village", "Underwater City", "Fountain City" } },
+			{ 2, { "Kingdom of Rose", "Cafe", "Green Zone", "Graveyard", "Snow Mountain",
+				"Ice Castle", "Forgotten Island", "Cursed Ship", "Dark Arena", "Twin-Capes" } },
+			{ 3, { "Port Town", "Hydra Island", "Great Tree", "Floating Turtle", "Haunted Castle",
+				"Cake Island", "Chocolate Island", "Candy Cane", "Tiki Outpost", "Castle on the Sea" } },
+		}
+		for _, grupo in ipairs(marcas) do
+			for _, nombre in ipairs(grupo[2]) do
+				if mapa:FindFirstChild(nombre) then return grupo[1] end
+			end
+		end
+	end
+	return 0
+end
+
+local function seaActual()
+	if SEA ~= 0 and os.clock() - seaAt < 5 then return SEA end
+	seaAt = os.clock()
+	local s = detectarSea()
+	if s ~= 0 then SEA = s end
+	return SEA
+end
+
 local Quest = {
 	estado = "off",
 	fase = "tomar",
+	sea = 0,
 	entry = nil,
 	spawnObj = nil,
 	obj = nil,
@@ -1121,18 +1158,21 @@ local Quest = {
 	prevBajas = 0,
 }
 
--- Devuelve la entrada de quest cuyo mob coincide con el spawn.
--- Si el nivel supera toda la tabla, devuelve la más alta disponible.
+-- Devuelve la entrada de quest del Sea actual cuyo mob coincide con el spawn.
+-- Solo acepta misiones cuyo nivel sea <= al del personaje.
 local function entradaParaMob(nombreN, nivel)
+	local mar = seaActual()
 	local mejor, mejorP, mejorLv = nil, 0, -1
 	local bajo, bajoLv = nil, math.huge
 	for _, e in ipairs(QUESTS) do
-		local p = puntajeMob(nombreN, e.mobN)
-		if p > 0 then
-			if e.lv < bajoLv then bajo, bajoLv = e, e.lv end
-			if e.lv <= nivel + 30 then
-				if p > mejorP or (p == mejorP and e.lv > mejorLv) then
-					mejor, mejorP, mejorLv = e, p, e.lv
+		if mar == 0 or e.sea == mar then
+			local p = puntajeMob(nombreN, e.mobN)
+			if p > 0 then
+				if e.lv < bajoLv then bajo, bajoLv = e, e.lv end
+				if e.lv <= nivel then
+					if p > mejorP or (p == mejorP and e.lv > mejorLv) then
+						mejor, mejorP, mejorLv = e, p, e.lv
+					end
 				end
 			end
 		end
@@ -1140,32 +1180,32 @@ local function entradaParaMob(nombreN, nivel)
 	return mejor or bajo
 end
 
--- Elige isla y misión: la quest más alta que el nivel permita.
--- Si el nivel supera a todos los enemigos del mar, cae en la de mayor nivel.
+-- Elige isla y misión del Sea actual: la quest más alta que el nivel permita.
+-- Si ninguna es aceptable, usa la más baja disponible como respaldo.
 local function elegirObjetivoQuest()
 	local nivel = playerLevel()
 	local _, hrp = getChar()
 	local mejor, mejorPuntaje = nil, -1
-	local tope, topeLv = nil, -1
+	local respaldo, respaldoLv = nil, math.huge
 	for _, s in ipairs(Scan.spawns) do
 		if not s.boss then
 			local e = entradaParaMob(s.nameN, nivel)
 			if e and (e.mon - s.pos).Magnitude < 2500 then
 				local d = hrp and (s.pos - hrp.Position).Magnitude or 0
-				if s.level <= nivel + CONFIG.Margen then
+				if e.lv <= nivel then
 					local score = e.lv * 1000000 - d
 					if score > mejorPuntaje then
 						mejor = { spawn = s, entry = e }
 						mejorPuntaje = score
 					end
 				end
-				if e.lv > topeLv then
-					tope, topeLv = { spawn = s, entry = e }, e.lv
+				if e.lv < respaldoLv then
+					respaldo, respaldoLv = { spawn = s, entry = e }, e.lv
 				end
 			end
 		end
 	end
-	return mejor or tope
+	return mejor or respaldo
 end
 
 -- Lee el contador real de la misión: "Derrota 8 X (3/8)" -> 3, 8
@@ -1221,7 +1261,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v63" then return true end
+		if p.Name == "KAB_v64" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1279,6 +1319,23 @@ local function questTick()
 		Quest.prevBajas = Bajas.n
 	end
 
+	-- si cambió el Sea (o se recargó el mundo) se reinicia el ciclo
+	local mar = seaActual()
+	if Quest.sea ~= mar then
+		Quest.sea = mar
+		Quest.obj = nil
+		Quest.objAt = 0
+		Quest.fase = "tomar"
+		Quest.entry = nil
+		Quest.spawnObj = nil
+		reiniciarBajas()
+		Quest.prevBajas = 0
+		Quest.sinBajas = ahora
+		Farm.enemy = nil
+		Farm.contar = false
+		Combat.enRango = false
+	end
+
 	------------------------------------------------------------
 	-- FASE 1: elegir isla + misión y aceptarla en el NPC
 	------------------------------------------------------------
@@ -1312,16 +1369,23 @@ local function questTick()
 			end
 
 			local _, pedido = progresoMision()
-			invokeCommF("StartQuest", entry.name, entry.idx)
-			task.wait(0.4)
-			aceptarDialogo()
-
-			local _, pedido2 = progresoMision()
-			local meta = 8
-			if pedido2 >= 1 and pedido2 <= 50 then
-				meta = pedido2
-			elseif pedido >= 1 and pedido <= 50 then
-				meta = pedido
+			local meta = 0
+			local aceptada = false
+			for intento = 1, 3 do
+				invokeCommF("StartQuest", entry.name, entry.idx)
+				task.wait(0.45)
+				aceptarDialogo()
+				task.wait(0.25)
+				local _, pedido2 = progresoMision()
+				if pedido2 >= 1 and pedido2 <= 50 then
+					meta = pedido2
+					aceptada = true
+					break
+				end
+			end
+			-- si el panel no es legible se mantiene el comportamiento anterior
+			if not aceptada then
+				meta = (pedido >= 1 and pedido <= 50) and pedido or 8
 			end
 
 			Quest.meta = meta
@@ -2054,7 +2118,7 @@ end
 
 --// ---------- interfaz ----------
 local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v63"
+gui.Name = "KAB_v64"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
@@ -2123,7 +2187,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.fromOffset(16, 0)
 title.BackgroundTransparency = 1
-title.Text = "KAB HUB v6.3"
+title.Text = "KAB HUB v6.4"
 title.TextColor3 = COL.text
 title.Font = Enum.Font.GothamBlack
 title.TextSize = 16
@@ -2639,6 +2703,7 @@ local farmToggle = addToggle(farmPage, "Farmeo automático",
 			Quest.estado = "iniciando"
 			Quest.sinBajas = 0
 			Quest.prevBajas = 0
+			Quest.sea = seaActual()
 			Farm.enemy = nil
 			Farm.filtro = nil
 			Farm.contar = false
@@ -2945,8 +3010,8 @@ local function tick()
 			end
 		end
 		diagLabel.Text = string.format(
-			"Nivel: %s\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nBajas: %d/%d\nCobros: %d\nNPC: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
-			tostring(playerLevel()), #Scan.enemies, #Scan.spawns, contarCofres(),
+			"Nivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nCofres: %d\nFrutas: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nBajas: %d/%d\nCobros: %d\nNPC: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			tostring(playerLevel()), seaActual(), #Scan.enemies, #Scan.spawns, contarCofres(),
 			#Scan.fruits, #Scan.islands, tostring(State.mode),
 			tostring(Quest.fase),
 			(Quest.entry and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob) or "-"),
@@ -3012,4 +3077,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v6.3 cargado")
+status("KAB HUB v6.4 cargado")
