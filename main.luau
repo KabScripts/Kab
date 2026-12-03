@@ -1,4 +1,4 @@
---// KAB HUB v7.0 · Blox Fruits · archivo único
+--// KAB HUB v7.1 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -1374,7 +1374,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v70" then return true end
+		if p.Name == "KAB_v71" then return true end
 		p = p.Parent
 	end
 	return false
@@ -2259,923 +2259,932 @@ local function bossTick()
 	end
 end
 
---// ---------- ESP ----------
-local espFolder = nil
-local espLabels = {}
-local islaLabels = {}
+--// ---------- ESP (bloque aislado) ----------
+local updateESP, limpiarFrutas, limpiarIslas, clearESP
+do
+	local espFolder = nil
+	local espLabels = {}
+	local islaLabels = {}
 
-local function asegurarCarpetaESP()
-	if not espFolder or not espFolder.Parent then
-		espFolder = Instance.new("Folder")
-		espFolder.Name = "KAB_ESP"
-		espFolder.Parent = WS
-	end
-	return espFolder
-end
-
-local function crearEtiqueta(pos, color)
-	local anchor = Instance.new("Part")
-	anchor.Anchored = true
-	anchor.CanCollide = false
-	anchor.CanQuery = false
-	anchor.CanTouch = false
-	anchor.Transparency = 1
-	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-	anchor.CFrame = CFrame.new(pos)
-	anchor.Parent = asegurarCarpetaESP()
-	local bill = Instance.new("BillboardGui")
-	bill.Size = UDim2.fromOffset(250, 26)
-	bill.AlwaysOnTop = true
-	bill.MaxDistance = 20000
-	bill.Adornee = anchor
-	bill.Parent = anchor
-	local txt = Instance.new("TextLabel")
-	txt.Size = UDim2.fromScale(1, 1)
-	txt.BackgroundTransparency = 1
-	txt.Font = Enum.Font.GothamBold
-	txt.TextSize = 13
-	txt.TextColor3 = color
-	txt.TextStrokeTransparency = 0.2
-	txt.Text = ""
-	txt.Parent = bill
-	return { anchor = anchor, text = txt }
-end
-
-local function limpiarFrutas()
-	for model, l in pairs(espLabels) do
-		if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
-		if l.hl and l.hl.Parent then l.hl:Destroy() end
-		espLabels[model] = nil
-	end
-end
-
-local function limpiarIslas()
-	for nombre, l in pairs(islaLabels) do
-		if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
-		islaLabels[nombre] = nil
-	end
-end
-
-local function updateESP()
-	local _, hrp = getChar()
-	if not hrp then return end
-
-	local vivas = {}
-	if State.esp then
-		for _, f in ipairs(Scan.fruits) do
-			if f.model.Parent and f.part.Parent then
-				vivas[f.model] = true
-				local l = espLabels[f.model]
-				if not l or not l.anchor.Parent then
-					l = crearEtiqueta(f.part.Position, COL.accent)
-					local hl = Instance.new("Highlight")
-					hl.Name = "KAB_HL"
-					hl.FillColor = COL.accent
-					hl.OutlineColor = Color3.new(1, 1, 1)
-					hl.FillTransparency = 0.55
-					hl.OutlineTransparency = 0
-					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-					hl.Parent = f.model
-					l.hl = hl
-					espLabels[f.model] = l
-				end
-				l.anchor.CFrame = CFrame.new(f.part.Position)
-				l.text.Text = string.format("%s · %d m", f.name,
-					math.floor((f.part.Position - hrp.Position).Magnitude))
-			end
+	local function asegurarCarpetaESP()
+		if not espFolder or not espFolder.Parent then
+			espFolder = Instance.new("Folder")
+			espFolder.Name = "KAB_ESP"
+			espFolder.Parent = WS
 		end
+		return espFolder
 	end
-	for model, l in pairs(espLabels) do
-		if not vivas[model] or not model.Parent then
-			if l.anchor then l.anchor:Destroy() end
-			if l.hl then l.hl:Destroy() end
+
+	local function crearEtiqueta(pos, color)
+		local anchor = Instance.new("Part")
+		anchor.Anchored = true
+		anchor.CanCollide = false
+		anchor.CanQuery = false
+		anchor.CanTouch = false
+		anchor.Transparency = 1
+		anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+		anchor.CFrame = CFrame.new(pos)
+		anchor.Parent = asegurarCarpetaESP()
+		local bill = Instance.new("BillboardGui")
+		bill.Size = UDim2.fromOffset(250, 26)
+		bill.AlwaysOnTop = true
+		bill.MaxDistance = 20000
+		bill.Adornee = anchor
+		bill.Parent = anchor
+		local txt = Instance.new("TextLabel")
+		txt.Size = UDim2.fromScale(1, 1)
+		txt.BackgroundTransparency = 1
+		txt.Font = Enum.Font.GothamBold
+		txt.TextSize = 13
+		txt.TextColor3 = color
+		txt.TextStrokeTransparency = 0.2
+		txt.Text = ""
+		txt.Parent = bill
+		return { anchor = anchor, text = txt }
+	end
+
+	limpiarFrutas = function()
+		for model, l in pairs(espLabels) do
+			if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
+			if l.hl and l.hl.Parent then l.hl:Destroy() end
 			espLabels[model] = nil
 		end
 	end
 
-	local vistas = {}
-	if State.espIslas then
-		for _, isl in ipairs(Scan.islands) do
-			vistas[isl.name] = true
-			local l = islaLabels[isl.name]
-			if not l or not l.anchor.Parent then
-				l = crearEtiqueta(isl.pos + Vector3.new(0, 40, 0), COL.gold)
-				islaLabels[isl.name] = l
-			end
-			l.anchor.CFrame = CFrame.new(isl.pos + Vector3.new(0, 40, 0))
-			l.text.Text = string.format("%s · %d m", isl.name,
-				math.floor((isl.pos - hrp.Position).Magnitude))
-		end
-	end
-	for nombre, l in pairs(islaLabels) do
-		if not vistas[nombre] then
-			if l.anchor then l.anchor:Destroy() end
+	limpiarIslas = function()
+		for nombre, l in pairs(islaLabels) do
+			if l.anchor and l.anchor.Parent then l.anchor:Destroy() end
 			islaLabels[nombre] = nil
 		end
 	end
-end
 
-local function clearESP()
-	limpiarFrutas()
-	limpiarIslas()
-	if espFolder and espFolder.Parent then espFolder:Destroy() end
-	espFolder = nil
-end
+	updateESP = function()
+		local _, hrp = getChar()
+		if not hrp then return end
 
---// ---------- interfaz ----------
-local gui = Instance.new("ScreenGui")
-gui.Name = "KAB_v70"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999999
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = PG
+		local vivas = {}
+		if State.esp then
+			for _, f in ipairs(Scan.fruits) do
+				if f.model.Parent and f.part.Parent then
+					vivas[f.model] = true
+					local l = espLabels[f.model]
+					if not l or not l.anchor.Parent then
+						l = crearEtiqueta(f.part.Position, COL.accent)
+						local hl = Instance.new("Highlight")
+						hl.Name = "KAB_HL"
+						hl.FillColor = COL.accent
+						hl.OutlineColor = Color3.new(1, 1, 1)
+						hl.FillTransparency = 0.55
+						hl.OutlineTransparency = 0
+						hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						hl.Parent = f.model
+						l.hl = hl
+						espLabels[f.model] = l
+					end
+					l.anchor.CFrame = CFrame.new(f.part.Position)
+					l.text.Text = string.format("%s · %d m", f.name,
+						math.floor((f.part.Position - hrp.Position).Magnitude))
+				end
+			end
+		end
+		for model, l in pairs(espLabels) do
+			if not vivas[model] or not model.Parent then
+				if l.anchor then l.anchor:Destroy() end
+				if l.hl then l.hl:Destroy() end
+				espLabels[model] = nil
+			end
+		end
 
-local function corner(o, r)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, r)
-	c.Parent = o
-	return c
-end
+		local vistas = {}
+		if State.espIslas then
+			for _, isl in ipairs(Scan.islands) do
+				vistas[isl.name] = true
+				local l = islaLabels[isl.name]
+				if not l or not l.anchor.Parent then
+					l = crearEtiqueta(isl.pos + Vector3.new(0, 40, 0), COL.gold)
+					islaLabels[isl.name] = l
+				end
+				l.anchor.CFrame = CFrame.new(isl.pos + Vector3.new(0, 40, 0))
+				l.text.Text = string.format("%s · %d m", isl.name,
+					math.floor((isl.pos - hrp.Position).Magnitude))
+			end
+		end
+		for nombre, l in pairs(islaLabels) do
+			if not vistas[nombre] then
+				if l.anchor then l.anchor:Destroy() end
+				islaLabels[nombre] = nil
+			end
+		end
+	end
 
-local function stroke(o, color, thick, trans)
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = thick or 1
-	s.Transparency = trans or 0
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = o
-	return s
-end
-
-local camVp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(800, 360)
-local mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
-local mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
-
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(mainW, mainH)
-main.AnchorPoint = Vector2.new(0, 0)
-main.Position = UDim2.fromOffset(
-	math.max(4, math.floor((camVp.X - mainW) / 2)),
-	math.max(4, math.floor((camVp.Y - mainH) / 2))
-)
-main.BackgroundColor3 = COL.bg
-main.BorderSizePixel = 0
-main.Parent = gui
-corner(main, 14)
-stroke(main, COL.accent, 1.4, 0.25)
-
-local function clampPanel(w, h)
-	local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
-	w = w or main.AbsoluteSize.X
-	h = h or main.AbsoluteSize.Y
-	local x = math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w))
-	local y = math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
-	main.Position = UDim2.fromOffset(x, y)
-end
-
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 42)
-header.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-header.BorderSizePixel = 0
-header.Parent = main
-corner(header, 14)
-
-local dragBar = Instance.new("TextButton")
-dragBar.Size = UDim2.new(1, -84, 1, 0)
-dragBar.BackgroundTransparency = 1
-dragBar.Text = ""
-dragBar.AutoButtonColor = false
-dragBar.ZIndex = 1
-dragBar.Parent = header
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -100, 1, 0)
-title.Position = UDim2.fromOffset(16, 0)
-title.BackgroundTransparency = 1
-title.Text = "KAB HUB v7.0"
-title.TextColor3 = COL.text
-title.Font = Enum.Font.GothamBlack
-title.TextSize = 16
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.ZIndex = 2
-title.Parent = header
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.fromOffset(30, 30)
-closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
-closeBtn.BackgroundColor3 = COL.red
-closeBtn.Text = "X"
-closeBtn.TextColor3 = COL.text
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 13
-closeBtn.AutoButtonColor = false
-closeBtn.ZIndex = 3
-closeBtn.Parent = header
-corner(closeBtn, 8)
-
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.fromOffset(30, 30)
-minBtn.AnchorPoint = Vector2.new(1, 0.5)
-minBtn.Position = UDim2.new(1, -44, 0.5, 0)
-minBtn.BackgroundColor3 = COL.card
-minBtn.Text = "-"
-minBtn.TextColor3 = COL.text
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 18
-minBtn.AutoButtonColor = false
-minBtn.ZIndex = 3
-minBtn.Parent = header
-corner(minBtn, 8)
-
-local tabsBar = Instance.new("ScrollingFrame")
-tabsBar.Size = UDim2.new(0, 132, 1, -84)
-tabsBar.Position = UDim2.fromOffset(10, 50)
-tabsBar.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-tabsBar.BorderSizePixel = 0
-tabsBar.ScrollBarThickness = 2
-tabsBar.CanvasSize = UDim2.new(0, 0, 0, 0)
-tabsBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
-tabsBar.Parent = main
-corner(tabsBar, 10)
-
-local tabPad = Instance.new("UIPadding")
-tabPad.PaddingTop = UDim.new(0, 8)
-tabPad.PaddingLeft = UDim.new(0, 8)
-tabPad.PaddingRight = UDim.new(0, 8)
-tabPad.PaddingBottom = UDim.new(0, 8)
-tabPad.Parent = tabsBar
-
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.Padding = UDim.new(0, 6)
-tabLayout.Parent = tabsBar
-
-local content = Instance.new("Frame")
-content.Size = UDim2.new(1, -160, 1, -84)
-content.Position = UDim2.fromOffset(150, 50)
-content.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-content.BorderSizePixel = 0
-content.ClipsDescendants = true
-content.Parent = main
-corner(content, 10)
-stroke(content, COL.stroke, 1, 0.5)
-
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -24, 0, 22)
-statusLabel.Position = UDim2.new(0, 12, 1, -28)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Listo"
-statusLabel.TextColor3 = COL.gold
-statusLabel.Font = Enum.Font.GothamBold
-statusLabel.TextSize = 11
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-statusLabel.Parent = main
-
-status = function(t)
-	if statusLabel and statusLabel.Parent then
-		statusLabel.Text = tostring(t)
+	clearESP = function()
+		limpiarFrutas()
+		limpiarIslas()
+		if espFolder and espFolder.Parent then espFolder:Destroy() end
+		espFolder = nil
 	end
 end
 
-local modal = Instance.new("Frame")
-modal.Name = "KAB_Modal"
-modal.Size = UDim2.fromScale(1, 1)
-modal.BackgroundColor3 = Color3.new(0, 0, 0)
-modal.BackgroundTransparency = 0.45
-modal.BorderSizePixel = 0
-modal.Visible = false
-modal.Active = true
-modal.ZIndex = 60
-modal.Parent = gui
+--// ---------- interfaz (bloque aislado) ----------
+local gui, main, mainW, mainH, clampPanel, statusLabel, minBtn, tabsBar, content
+local diagLabel, weaponDrop, islandDrop, travelToggle
+local minimized = false
 
-local mbox = Instance.new("Frame")
-mbox.Size = UDim2.fromOffset(320, 160)
-mbox.AnchorPoint = Vector2.new(0.5, 0.5)
-mbox.Position = UDim2.fromScale(0.5, 0.5)
-mbox.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-mbox.BorderSizePixel = 0
-mbox.ZIndex = 61
-mbox.Parent = modal
-corner(mbox, 12)
-stroke(mbox, COL.accent, 1.2, 0.3)
-
-local mtext = Instance.new("TextLabel")
-mtext.Size = UDim2.new(1, -32, 0, 76)
-mtext.Position = UDim2.fromOffset(16, 14)
-mtext.BackgroundTransparency = 1
-mtext.Text = "¿Estás seguro que deseas eliminar el script de la pantalla?"
-mtext.TextColor3 = COL.text
-mtext.Font = Enum.Font.GothamSemibold
-mtext.TextSize = 14
-mtext.TextWrapped = true
-mtext.TextXAlignment = Enum.TextXAlignment.Center
-mtext.ZIndex = 62
-mtext.Parent = mbox
-
-local siBtn = Instance.new("TextButton")
-siBtn.Size = UDim2.new(0.5, -24, 0, 40)
-siBtn.Position = UDim2.new(0, 16, 1, -54)
-siBtn.BackgroundColor3 = COL.red
-siBtn.Text = "Confirmar"
-siBtn.TextColor3 = COL.text
-siBtn.Font = Enum.Font.GothamBold
-siBtn.TextSize = 14
-siBtn.AutoButtonColor = false
-siBtn.ZIndex = 62
-siBtn.Parent = mbox
-corner(siBtn, 8)
-
-local noBtn = Instance.new("TextButton")
-noBtn.Size = UDim2.new(0.5, -24, 0, 40)
-noBtn.Position = UDim2.new(0.5, 8, 1, -54)
-noBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 78)
-noBtn.Text = "Cancelar"
-noBtn.TextColor3 = COL.text
-noBtn.Font = Enum.Font.GothamBold
-noBtn.TextSize = 14
-noBtn.AutoButtonColor = false
-noBtn.ZIndex = 62
-noBtn.Parent = mbox
-corner(noBtn, 8)
-
-local function mostrarModal(v)
-	modal.Visible = v and true or false
-end
-
-siBtn.MouseButton1Click:Connect(function()
-	if getgenv().KAB_Unload then getgenv().KAB_Unload() end
-end)
-
-noBtn.MouseButton1Click:Connect(function()
-	mostrarModal(false)
-end)
-
-closeBtn.MouseButton1Click:Connect(function()
-	mostrarModal(true)
-end)
-
-local dragging, dragStart, startPos = false, nil, nil
-dragBar.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		dragStart = input.Position
-		startPos = main.Position
+do
+	local function corner(o, r)
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, r)
+		c.Parent = o
+		return c
 	end
-end)
-UIS.InputChanged:Connect(function(input)
-	if not dragging or not dragStart then return end
-	if input.UserInputType == Enum.UserInputType.MouseMovement
-		or input.UserInputType == Enum.UserInputType.Touch then
-		local d = input.Position - dragStart
+
+	local function stroke(o, color, thick, trans)
+		local s = Instance.new("UIStroke")
+		s.Color = color
+		s.Thickness = thick or 1
+		s.Transparency = trans or 0
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		s.Parent = o
+		return s
+	end
+
+	local camVp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(800, 360)
+	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
+	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
+
+	gui = Instance.new("ScreenGui")
+	gui.Name = "KAB_v71"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 999999
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = PG
+
+	main = Instance.new("Frame")
+	main.Size = UDim2.fromOffset(mainW, mainH)
+	main.AnchorPoint = Vector2.new(0, 0)
+	main.Position = UDim2.fromOffset(
+		math.max(4, math.floor((camVp.X - mainW) / 2)),
+		math.max(4, math.floor((camVp.Y - mainH) / 2))
+	)
+	main.BackgroundColor3 = COL.bg
+	main.BorderSizePixel = 0
+	main.Parent = gui
+	corner(main, 14)
+	stroke(main, COL.accent, 1.4, 0.25)
+
+	clampPanel = function(w, h)
 		local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
-		local w = main.AbsoluteSize.X
-		local h = main.AbsoluteSize.Y
-		local x = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - w))
-		local y = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - h))
+		w = w or main.AbsoluteSize.X
+		h = h or main.AbsoluteSize.Y
+		local x = math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w))
+		local y = math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
 		main.Position = UDim2.fromOffset(x, y)
 	end
-end)
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-	end
-end)
 
-local pages, tabButtons = {}, {}
-local activeTab = nil
+	local header = Instance.new("Frame")
+	header.Size = UDim2.new(1, 0, 0, 42)
+	header.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	header.BorderSizePixel = 0
+	header.Parent = main
+	corner(header, 14)
 
-local function selectTab(name)
-	activeTab = name
-	for k, p in pairs(pages) do p.Visible = (k == name) end
-	for k, b in pairs(tabButtons) do
-		b.BackgroundColor3 = (k == name) and Color3.fromRGB(30, 45, 78) or Color3.fromRGB(20, 26, 40)
-	end
-end
+	local dragBar = Instance.new("TextButton")
+	dragBar.Size = UDim2.new(1, -84, 1, 0)
+	dragBar.BackgroundTransparency = 1
+	dragBar.Text = ""
+	dragBar.AutoButtonColor = false
+	dragBar.ZIndex = 1
+	dragBar.Parent = header
 
-local function addTab(name)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 34)
-	b.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
-	b.Text = name
-	b.TextColor3 = COL.text
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 12
-	b.AutoButtonColor = false
-	b.Parent = tabsBar
-	corner(b, 8)
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -100, 1, 0)
+	title.Position = UDim2.fromOffset(16, 0)
+	title.BackgroundTransparency = 1
+	title.Text = "KAB HUB v7.1"
+	title.TextColor3 = COL.text
+	title.Font = Enum.Font.GothamBlack
+	title.TextSize = 16
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.ZIndex = 2
+	title.Parent = header
 
-	local page = Instance.new("ScrollingFrame")
-	page.Size = UDim2.fromScale(1, 1)
-	page.BackgroundTransparency = 1
-	page.BorderSizePixel = 0
-	page.ScrollBarThickness = 4
-	page.CanvasSize = UDim2.new(0, 0, 0, 0)
-	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	page.Visible = false
-	page.Parent = content
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.fromOffset(30, 30)
+	closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+	closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
+	closeBtn.BackgroundColor3 = COL.red
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = COL.text
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 13
+	closeBtn.AutoButtonColor = false
+	closeBtn.ZIndex = 3
+	closeBtn.Parent = header
+	corner(closeBtn, 8)
 
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 10)
-	pad.PaddingBottom = UDim.new(0, 34)
-	pad.PaddingLeft = UDim.new(0, 10)
-	pad.PaddingRight = UDim.new(0, 10)
-	pad.Parent = page
+	minBtn = Instance.new("TextButton")
+	minBtn.Size = UDim2.fromOffset(30, 30)
+	minBtn.AnchorPoint = Vector2.new(1, 0.5)
+	minBtn.Position = UDim2.new(1, -44, 0.5, 0)
+	minBtn.BackgroundColor3 = COL.card
+	minBtn.Text = "-"
+	minBtn.TextColor3 = COL.text
+	minBtn.Font = Enum.Font.GothamBold
+	minBtn.TextSize = 18
+	minBtn.AutoButtonColor = false
+	minBtn.ZIndex = 3
+	minBtn.Parent = header
+	corner(minBtn, 8)
 
-	local lay = Instance.new("UIListLayout")
-	lay.Padding = UDim.new(0, 8)
-	lay.Parent = page
+	tabsBar = Instance.new("ScrollingFrame")
+	tabsBar.Size = UDim2.new(0, 132, 1, -84)
+	tabsBar.Position = UDim2.fromOffset(10, 50)
+	tabsBar.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	tabsBar.BorderSizePixel = 0
+	tabsBar.ScrollBarThickness = 2
+	tabsBar.CanvasSize = UDim2.new(0, 0, 0, 0)
+	tabsBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	tabsBar.Parent = main
+	corner(tabsBar, 10)
 
-	pages[name] = page
-	tabButtons[name] = b
-	b.MouseButton1Click:Connect(function() selectTab(name) end)
-	return page
-end
+	local tabPad = Instance.new("UIPadding")
+	tabPad.PaddingTop = UDim.new(0, 8)
+	tabPad.PaddingLeft = UDim.new(0, 8)
+	tabPad.PaddingRight = UDim.new(0, 8)
+	tabPad.PaddingBottom = UDim.new(0, 8)
+	tabPad.Parent = tabsBar
 
-local function addHeader(parent, text)
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, 0, 0, 16)
-	l.BackgroundTransparency = 1
-	l.Text = text
-	l.TextColor3 = COL.gold
-	l.Font = Enum.Font.GothamBlack
-	l.TextSize = 11
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Parent = parent
-	return l
-end
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.Padding = UDim.new(0, 6)
+	tabLayout.Parent = tabsBar
 
-local function addToggle(parent, t, desc, callback)
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, 0, 0, 54)
-	card.BackgroundColor3 = COL.card
-	card.BorderSizePixel = 0
-	card.Parent = parent
-	corner(card, 8)
-	local line = stroke(card, COL.stroke, 1, 0.5)
+	content = Instance.new("Frame")
+	content.Size = UDim2.new(1, -160, 1, -84)
+	content.Position = UDim2.fromOffset(150, 50)
+	content.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	content.BorderSizePixel = 0
+	content.ClipsDescendants = true
+	content.Parent = main
+	corner(content, 10)
+	stroke(content, COL.stroke, 1, 0.5)
 
-	local tl = Instance.new("TextLabel")
-	tl.Size = UDim2.new(1, -80, 0, 18)
-	tl.Position = UDim2.fromOffset(12, 8)
-	tl.BackgroundTransparency = 1
-	tl.Text = t
-	tl.TextColor3 = COL.text
-	tl.Font = Enum.Font.GothamBold
-	tl.TextSize = 13
-	tl.TextXAlignment = Enum.TextXAlignment.Left
-	tl.Parent = card
+	statusLabel = Instance.new("TextLabel")
+	statusLabel.Size = UDim2.new(1, -24, 0, 22)
+	statusLabel.Position = UDim2.new(0, 12, 1, -28)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Text = "Listo"
+	statusLabel.TextColor3 = COL.gold
+	statusLabel.Font = Enum.Font.GothamBold
+	statusLabel.TextSize = 11
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+	statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	statusLabel.Parent = main
 
-	local dl = Instance.new("TextLabel")
-	dl.Size = UDim2.new(1, -80, 0, 26)
-	dl.Position = UDim2.fromOffset(12, 26)
-	dl.BackgroundTransparency = 1
-	dl.Text = desc
-	dl.TextColor3 = COL.dim
-	dl.Font = Enum.Font.Gotham
-	dl.TextSize = 10
-	dl.TextWrapped = true
-	dl.TextXAlignment = Enum.TextXAlignment.Left
-	dl.Parent = card
-
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.fromOffset(46, 24)
-	btn.AnchorPoint = Vector2.new(1, 0.5)
-	btn.Position = UDim2.new(1, -12, 0.5, 0)
-	btn.BackgroundColor3 = Color3.fromRGB(45, 55, 76)
-	btn.Text = ""
-	btn.AutoButtonColor = false
-	btn.Parent = card
-	corner(btn, 12)
-
-	local knob = Instance.new("Frame")
-	knob.Size = UDim2.fromOffset(18, 18)
-	knob.AnchorPoint = Vector2.new(0, 0.5)
-	knob.Position = UDim2.new(0, 3, 0.5, 0)
-	knob.BackgroundColor3 = COL.text
-	knob.BorderSizePixel = 0
-	knob.Parent = btn
-	corner(knob, 9)
-
-	local api = { Value = false }
-	function api.Set(v, silent)
-		v = v and true or false
-		api.Value = v
-		TweenService:Create(btn, TweenInfo.new(0.15), {
-			BackgroundColor3 = v and COL.green or Color3.fromRGB(45, 55, 76),
-		}):Play()
-		TweenService:Create(knob, TweenInfo.new(0.15), {
-			Position = v and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
-		}):Play()
-		line.Transparency = v and 0.15 or 0.5
-		if not silent and callback then
-			local ok, err = pcall(callback, v)
-			if not ok then status("Error: " .. tostring(err)) end
-		end
-	end
-	btn.MouseButton1Click:Connect(function() api.Set(not api.Value) end)
-	return api
-end
-
-local function addDropdown(parent, placeholder, openH)
-	local box = Instance.new("Frame")
-	box.Size = UDim2.new(1, 0, 0, 36)
-	box.BackgroundColor3 = COL.card
-	box.BorderSizePixel = 0
-	box.ClipsDescendants = true
-	box.Parent = parent
-	corner(box, 8)
-	stroke(box, COL.stroke, 1, 0.45)
-
-	local head = Instance.new("TextButton")
-	head.Size = UDim2.new(1, 0, 0, 36)
-	head.BackgroundTransparency = 1
-	head.Text = ""
-	head.Parent = box
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -40, 1, 0)
-	label.Position = UDim2.fromOffset(12, 0)
-	label.BackgroundTransparency = 1
-	label.Text = placeholder
-	label.TextColor3 = COL.text
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 12
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.TextTruncate = Enum.TextTruncate.AtEnd
-	label.Parent = head
-
-	local arrow = Instance.new("TextLabel")
-	arrow.Size = UDim2.fromOffset(24, 36)
-	arrow.Position = UDim2.new(1, -28, 0, 0)
-	arrow.BackgroundTransparency = 1
-	arrow.Text = "v"
-	arrow.TextColor3 = COL.gold
-	arrow.Font = Enum.Font.GothamBold
-	arrow.TextSize = 12
-	arrow.Parent = head
-
-	local list = Instance.new("ScrollingFrame")
-	list.Size = UDim2.new(1, -12, 0, openH - 44)
-	list.Position = UDim2.fromOffset(6, 38)
-	list.BackgroundTransparency = 1
-	list.BorderSizePixel = 0
-	list.ScrollBarThickness = 3
-	list.CanvasSize = UDim2.new(0, 0, 0, 0)
-	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	list.Parent = box
-
-	local lay = Instance.new("UIListLayout")
-	lay.Padding = UDim.new(0, 4)
-	lay.SortOrder = Enum.SortOrder.LayoutOrder
-	lay.Parent = list
-
-	local open = false
-	local api = { Value = nil, OnSelect = nil }
-
-	local function setOpen(v)
-		open = v
-		arrow.Text = v and "^" or "v"
-		TweenService:Create(box, TweenInfo.new(0.15), {
-			Size = UDim2.new(1, 0, 0, v and openH or 36),
-		}):Play()
-	end
-
-	head.MouseButton1Click:Connect(function() setOpen(not open) end)
-
-	function api.SetOptions(items)
-		for _, ch in ipairs(list:GetChildren()) do
-			if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
-		end
-		if #items == 0 then
-			local e = Instance.new("TextLabel")
-			e.Size = UDim2.new(1, -6, 0, 26)
-			e.BackgroundTransparency = 1
-			e.Text = "Nada detectado"
-			e.TextColor3 = COL.dim
-			e.Font = Enum.Font.Gotham
-			e.TextSize = 12
-			e.TextXAlignment = Enum.TextXAlignment.Left
-			e.Parent = list
-			return
-		end
-		for i, item in ipairs(items) do
-			local b = Instance.new("TextButton")
-			b.Size = UDim2.new(1, -6, 0, 28)
-			b.BackgroundColor3 = Color3.fromRGB(28, 36, 56)
-			b.Text = "  " .. item.Text
-			b.TextColor3 = COL.text
-			b.Font = Enum.Font.GothamMedium
-			b.TextSize = 12
-			b.TextXAlignment = Enum.TextXAlignment.Left
-			b.LayoutOrder = i
-			b.Parent = list
-			corner(b, 6)
-			b.MouseButton1Click:Connect(function()
-				api.Value = item.Value
-				label.Text = item.Text
-				setOpen(false)
-				if api.OnSelect then pcall(api.OnSelect, item.Value, item.Text) end
-			end)
+	status = function(t)
+		if statusLabel and statusLabel.Parent then
+			statusLabel.Text = tostring(t)
 		end
 	end
 
-	function api.SetText(t) label.Text = t end
-	return api
-end
+	local modal = Instance.new("Frame")
+	modal.Name = "KAB_Modal"
+	modal.Size = UDim2.fromScale(1, 1)
+	modal.BackgroundColor3 = Color3.new(0, 0, 0)
+	modal.BackgroundTransparency = 0.45
+	modal.BorderSizePixel = 0
+	modal.Visible = false
+	modal.Active = true
+	modal.ZIndex = 60
+	modal.Parent = gui
 
-local function addSegment(parent, t, options, callback)
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, 0, 0, 72)
-	card.BackgroundColor3 = COL.card
-	card.BorderSizePixel = 0
-	card.Parent = parent
-	corner(card, 8)
+	local mbox = Instance.new("Frame")
+	mbox.Size = UDim2.fromOffset(320, 160)
+	mbox.AnchorPoint = Vector2.new(0.5, 0.5)
+	mbox.Position = UDim2.fromScale(0.5, 0.5)
+	mbox.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	mbox.BorderSizePixel = 0
+	mbox.ZIndex = 61
+	mbox.Parent = modal
+	corner(mbox, 12)
+	stroke(mbox, COL.accent, 1.2, 0.3)
 
-	local tl = Instance.new("TextLabel")
-	tl.Size = UDim2.new(1, -24, 0, 18)
-	tl.Position = UDim2.fromOffset(12, 8)
-	tl.BackgroundTransparency = 1
-	tl.Text = t
-	tl.TextColor3 = COL.text
-	tl.Font = Enum.Font.GothamBold
-	tl.TextSize = 12
-	tl.TextXAlignment = Enum.TextXAlignment.Left
-	tl.Parent = card
+	local mtext = Instance.new("TextLabel")
+	mtext.Size = UDim2.new(1, -32, 0, 76)
+	mtext.Position = UDim2.fromOffset(16, 14)
+	mtext.BackgroundTransparency = 1
+	mtext.Text = "¿Estás seguro que deseas eliminar el script de la pantalla?"
+	mtext.TextColor3 = COL.text
+	mtext.Font = Enum.Font.GothamSemibold
+	mtext.TextSize = 14
+	mtext.TextWrapped = true
+	mtext.TextXAlignment = Enum.TextXAlignment.Center
+	mtext.ZIndex = 62
+	mtext.Parent = mbox
 
-	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -24, 0, 32)
-	row.Position = UDim2.fromOffset(12, 32)
-	row.BackgroundTransparency = 1
-	row.Parent = card
+	local siBtn = Instance.new("TextButton")
+	siBtn.Size = UDim2.new(0.5, -24, 0, 40)
+	siBtn.Position = UDim2.new(0, 16, 1, -54)
+	siBtn.BackgroundColor3 = COL.red
+	siBtn.Text = "Confirmar"
+	siBtn.TextColor3 = COL.text
+	siBtn.Font = Enum.Font.GothamBold
+	siBtn.TextSize = 14
+	siBtn.AutoButtonColor = false
+	siBtn.ZIndex = 62
+	siBtn.Parent = mbox
+	corner(siBtn, 8)
 
-	local lay = Instance.new("UIListLayout")
-	lay.FillDirection = Enum.FillDirection.Horizontal
-	lay.Padding = UDim.new(0, 6)
-	lay.Parent = row
+	local noBtn = Instance.new("TextButton")
+	noBtn.Size = UDim2.new(0.5, -24, 0, 40)
+	noBtn.Position = UDim2.new(0.5, 8, 1, -54)
+	noBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 78)
+	noBtn.Text = "Cancelar"
+	noBtn.TextColor3 = COL.text
+	noBtn.Font = Enum.Font.GothamBold
+	noBtn.TextSize = 14
+	noBtn.AutoButtonColor = false
+	noBtn.ZIndex = 62
+	noBtn.Parent = mbox
+	corner(noBtn, 8)
 
-	local btns = {}
-	local function apply(key)
-		for k, b in pairs(btns) do
-			b.BackgroundColor3 = (k == key) and Color3.fromRGB(32, 62, 110) or Color3.fromRGB(24, 30, 46)
-		end
-		if callback then pcall(callback, key) end
+	local function mostrarModal(v)
+		modal.Visible = v and true or false
 	end
-	for _, op in ipairs(options) do
+
+	siBtn.MouseButton1Click:Connect(function()
+		if getgenv().KAB_Unload then getgenv().KAB_Unload() end
+	end)
+
+	noBtn.MouseButton1Click:Connect(function()
+		mostrarModal(false)
+	end)
+
+	closeBtn.MouseButton1Click:Connect(function()
+		mostrarModal(true)
+	end)
+
+	local dragging, dragStart, startPos = false, nil, nil
+	dragBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = main.Position
+		end
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if not dragging or not dragStart then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch then
+			local d = input.Position - dragStart
+			local vp = (WS.CurrentCamera and WS.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+			local w = main.AbsoluteSize.X
+			local h = main.AbsoluteSize.Y
+			local x = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - w))
+			local y = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - h))
+			main.Position = UDim2.fromOffset(x, y)
+		end
+	end)
+	UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	local pages, tabButtons = {}, {}
+	local activeTab = nil
+
+	local function selectTab(name)
+		activeTab = name
+		for k, p in pairs(pages) do p.Visible = (k == name) end
+		for k, b in pairs(tabButtons) do
+			b.BackgroundColor3 = (k == name) and Color3.fromRGB(30, 45, 78) or Color3.fromRGB(20, 26, 40)
+		end
+	end
+
+	local function addTab(name)
 		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1 / #options, -6, 1, 0)
-		b.BackgroundColor3 = Color3.fromRGB(24, 30, 46)
-		b.Text = op.Text
+		b.Size = UDim2.new(1, 0, 0, 34)
+		b.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
+		b.Text = name
 		b.TextColor3 = COL.text
 		b.Font = Enum.Font.GothamBold
-		b.TextSize = 11
+		b.TextSize = 12
 		b.AutoButtonColor = false
-		b.Parent = row
-		corner(b, 7)
-		btns[op.Key] = b
-		b.MouseButton1Click:Connect(function() apply(op.Key) end)
+		b.Parent = tabsBar
+		corner(b, 8)
+
+		local page = Instance.new("ScrollingFrame")
+		page.Size = UDim2.fromScale(1, 1)
+		page.BackgroundTransparency = 1
+		page.BorderSizePixel = 0
+		page.ScrollBarThickness = 4
+		page.CanvasSize = UDim2.new(0, 0, 0, 0)
+		page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		page.Visible = false
+		page.Parent = content
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingTop = UDim.new(0, 10)
+		pad.PaddingBottom = UDim.new(0, 34)
+		pad.PaddingLeft = UDim.new(0, 10)
+		pad.PaddingRight = UDim.new(0, 10)
+		pad.Parent = page
+
+		local lay = Instance.new("UIListLayout")
+		lay.Padding = UDim.new(0, 8)
+		lay.Parent = page
+
+		pages[name] = page
+		tabButtons[name] = b
+		b.MouseButton1Click:Connect(function() selectTab(name) end)
+		return page
 	end
-	return apply
-end
 
---// ---------- pestañas ----------
-local farmPage = addTab("Farmeo")
-addHeader(farmPage, "ARMA")
-local weaponDrop = addDropdown(farmPage, "Elegir arma", 150)
-weaponDrop.OnSelect = function(_, text)
-	State.weapon = text
-	ensureWeapon()
-end
-addHeader(farmPage, "FARMEO")
-local farmToggle = addToggle(farmPage, "Farmeo automático",
-	"Detecta el Sea, elige el mob real de tu nivel y toma la misión.",
-	function(v)
-		if v then
-			State.mode = "farm"
-			startFly()
-			refreshSpawns()
-			refrescarNPCQuests()
-			Quest.entry = nil
-			Quest.spawnObj = nil
-			Quest.obj = nil
-			Quest.objAt = 0
-			Quest.fase = "tomar"
-			Quest.ultimoIntento = 0
-			Quest.ultimoCobro = 0
-			Quest.meta = 8
-			Quest.estado = "iniciando"
-			Quest.sinBajas = 0
-			Quest.prevBajas = 0
-			Quest.confirmada = false
-			Quest.npcAt = 0
-			Quest.npcUlt = 0
-			Quest.npcSub = 0
-			Quest.fallos = 0
-			Quest.adoptar = true
-			Quest.sea = seaActual()
-			Farm.enemy = nil
-			Farm.filtro = ""
-			Farm.contar = false
-			reiniciarBajas()
-			if State.autoMin then setMinimized(true) end
-			status("Farmeo activado")
-		else
-			if State.mode == "farm" then State.mode = nil end
-			Combat.enRango = false
-			Farm.contar = false
-			Farm.filtro = ""
-			Quest.estado = "off"
-			status("Farmeo apagado")
-		end
-	end)
-
-addHeader(farmPage, "AUTO JEFES")
-local bossToggle = addToggle(farmPage, "Auto jefes",
-	"Vuela al jefe vivo de tu nivel y le pega hasta matarlo.",
-	function(v)
-		if v then
-			State.mode = "boss"
-			startFly()
-			refreshSpawns()
-			if State.autoMin then setMinimized(true) end
-			status("Auto jefes activado")
-		else
-			if State.mode == "boss" then State.mode = nil end
-			Combat.enRango = false
-			status("Auto jefes apagado")
-		end
-	end)
-addSegment(farmPage, "Margen de nivel de jefe", {
-	{ Key = "0", Text = "+0" },
-	{ Key = "100", Text = "+100" },
-	{ Key = "200", Text = "+200" },
-}, function(k)
-	State.margenJefe = tonumber(k) or 0
-end)
-local infoJefes = Instance.new("TextLabel")
-infoJefes.Size = UDim2.new(1, 0, 0, 40)
-infoJefes.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-infoJefes.BorderSizePixel = 0
-infoJefes.Text = "Solo ataca jefes con nivel menor o igual al tuyo."
-infoJefes.TextColor3 = COL.dim
-infoJefes.Font = Enum.Font.Gotham
-infoJefes.TextSize = 10
-infoJefes.TextWrapped = true
-infoJefes.TextXAlignment = Enum.TextXAlignment.Left
-infoJefes.Parent = farmPage
-corner(infoJefes, 6)
-
-addHeader(farmPage, "AUTO FRUTAS")
-local frutaToggle = addToggle(farmPage, "Auto frutas",
-	"Vuela a las frutas tiradas en el mar y las recoge.",
-	function(v)
-		if v then
-			State.mode = "frutas"
-			startFly()
-			Frutas.ultimoProfundo = 0
-			escanearFrutasCarpetas()
-			if State.autoMin then setMinimized(true) end
-			status("Auto frutas activado")
-		else
-			if State.mode == "frutas" then State.mode = nil end
-			status("Auto frutas apagado")
-		end
-	end)
-local infoFrutas = Instance.new("TextLabel")
-infoFrutas.Size = UDim2.new(1, 0, 0, 54)
-infoFrutas.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-infoFrutas.BorderSizePixel = 0
-infoFrutas.Text = "Busca frutas tiradas en todo el mar (sea 1, 2 o 3), vuela a la más cercana y la toca para recogerla."
-infoFrutas.TextColor3 = COL.dim
-infoFrutas.Font = Enum.Font.Gotham
-infoFrutas.TextSize = 10
-infoFrutas.TextWrapped = true
-infoFrutas.TextXAlignment = Enum.TextXAlignment.Left
-infoFrutas.Parent = farmPage
-corner(infoFrutas, 6)
-
-local chestPage = addTab("Cofres")
-addHeader(chestPage, "COFRES")
-local chestToggle = addToggle(chestPage, "Auto cofres",
-	"Recorre el mapa entero abriendo todos los cofres.",
-	function(v)
-		if v then
-			State.mode = "chests"
-			startFly()
-			escanearCarpetasCofre()
-			Cofres.ultimoProfundo = 0
-			if State.autoMin then setMinimized(true) end
-			status("Cofres activado")
-		else
-			if State.mode == "chests" then State.mode = nil end
-			status("Cofres apagado")
-		end
-	end)
-local infoCofres = Instance.new("TextLabel")
-infoCofres.Size = UDim2.new(1, 0, 0, 54)
-infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-infoCofres.BorderSizePixel = 0
-infoCofres.Text = "Solo cofres reales (Chest/Cofre). Si un cofre no responde al primer toque, se pega a él y reintenta."
-infoCofres.TextColor3 = COL.dim
-infoCofres.Font = Enum.Font.Gotham
-infoCofres.TextSize = 10
-infoCofres.TextWrapped = true
-infoCofres.TextXAlignment = Enum.TextXAlignment.Left
-infoCofres.Parent = chestPage
-corner(infoCofres, 6)
-
-local espPage = addTab("ESP")
-addHeader(espPage, "FRUTAS")
-local espFrutas = addToggle(espPage, "ESP de frutas",
-	"Muestra las frutas tiradas en todo el mar con nombre y distancia.",
-	function(v)
-		State.esp = v
-		if not v then limpiarFrutas() end
-	end)
-addHeader(espPage, "ISLAS")
-local espIslas = addToggle(espPage, "ESP de islas",
-	"Muestra todas las islas del mar con su distancia.",
-	function(v)
-		State.espIslas = v
-		if not v then limpiarIslas() end
-	end)
-
-local tpPage = addTab("Teleport")
-addHeader(tpPage, "ISLAS")
-local islandDrop = addDropdown(tpPage, "Elegir destino", 170)
-islandDrop.OnSelect = function(_, text)
-	for _, isl in ipairs(Scan.islands) do
-		if isl.name == text then
-			State.travelPos = isl.pos + Vector3.new(0, 30, 0)
-			break
-		end
+	local function addHeader(parent, text)
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(1, 0, 0, 16)
+		l.BackgroundTransparency = 1
+		l.Text = text
+		l.TextColor3 = COL.gold
+		l.Font = Enum.Font.GothamBlack
+		l.TextSize = 11
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.Parent = parent
+		return l
 	end
-end
-addHeader(tpPage, "TELETRANSPORTE")
-local travelToggle = addToggle(tpPage, "Ir a la isla",
-	"Vuela al destino y se queda flotando ahí.",
-	function(v)
-		if v then
-			if not State.travelPos then
-				status("Elige una isla primero")
-				travelToggle.Set(false, true)
+
+	local function addToggle(parent, t, desc, callback)
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, 0, 0, 54)
+		card.BackgroundColor3 = COL.card
+		card.BorderSizePixel = 0
+		card.Parent = parent
+		corner(card, 8)
+		local line = stroke(card, COL.stroke, 1, 0.5)
+
+		local tl = Instance.new("TextLabel")
+		tl.Size = UDim2.new(1, -80, 0, 18)
+		tl.Position = UDim2.fromOffset(12, 8)
+		tl.BackgroundTransparency = 1
+		tl.Text = t
+		tl.TextColor3 = COL.text
+		tl.Font = Enum.Font.GothamBold
+		tl.TextSize = 13
+		tl.TextXAlignment = Enum.TextXAlignment.Left
+		tl.Parent = card
+
+		local dl = Instance.new("TextLabel")
+		dl.Size = UDim2.new(1, -80, 0, 26)
+		dl.Position = UDim2.fromOffset(12, 26)
+		dl.BackgroundTransparency = 1
+		dl.Text = desc
+		dl.TextColor3 = COL.dim
+		dl.Font = Enum.Font.Gotham
+		dl.TextSize = 10
+		dl.TextWrapped = true
+		dl.TextXAlignment = Enum.TextXAlignment.Left
+		dl.Parent = card
+
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.fromOffset(46, 24)
+		btn.AnchorPoint = Vector2.new(1, 0.5)
+		btn.Position = UDim2.new(1, -12, 0.5, 0)
+		btn.BackgroundColor3 = Color3.fromRGB(45, 55, 76)
+		btn.Text = ""
+		btn.AutoButtonColor = false
+		btn.Parent = card
+		corner(btn, 12)
+
+		local knob = Instance.new("Frame")
+		knob.Size = UDim2.fromOffset(18, 18)
+		knob.AnchorPoint = Vector2.new(0, 0.5)
+		knob.Position = UDim2.new(0, 3, 0.5, 0)
+		knob.BackgroundColor3 = COL.text
+		knob.BorderSizePixel = 0
+		knob.Parent = btn
+		corner(knob, 9)
+
+		local api = { Value = false }
+		function api.Set(v, silent)
+			v = v and true or false
+			api.Value = v
+			TweenService:Create(btn, TweenInfo.new(0.15), {
+				BackgroundColor3 = v and COL.green or Color3.fromRGB(45, 55, 76),
+			}):Play()
+			TweenService:Create(knob, TweenInfo.new(0.15), {
+				Position = v and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+			}):Play()
+			line.Transparency = v and 0.15 or 0.5
+			if not silent and callback then
+				local ok, err = pcall(callback, v)
+				if not ok then status("Error: " .. tostring(err)) end
+			end
+		end
+		btn.MouseButton1Click:Connect(function() api.Set(not api.Value) end)
+		return api
+	end
+
+	local function addDropdown(parent, placeholder, openH)
+		local box = Instance.new("Frame")
+		box.Size = UDim2.new(1, 0, 0, 36)
+		box.BackgroundColor3 = COL.card
+		box.BorderSizePixel = 0
+		box.ClipsDescendants = true
+		box.Parent = parent
+		corner(box, 8)
+		stroke(box, COL.stroke, 1, 0.45)
+
+		local head = Instance.new("TextButton")
+		head.Size = UDim2.new(1, 0, 0, 36)
+		head.BackgroundTransparency = 1
+		head.Text = ""
+		head.Parent = box
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, -40, 1, 0)
+		label.Position = UDim2.fromOffset(12, 0)
+		label.BackgroundTransparency = 1
+		label.Text = placeholder
+		label.TextColor3 = COL.text
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 12
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+		label.Parent = head
+
+		local arrow = Instance.new("TextLabel")
+		arrow.Size = UDim2.fromOffset(24, 36)
+		arrow.Position = UDim2.new(1, -28, 0, 0)
+		arrow.BackgroundTransparency = 1
+		arrow.Text = "v"
+		arrow.TextColor3 = COL.gold
+		arrow.Font = Enum.Font.GothamBold
+		arrow.TextSize = 12
+		arrow.Parent = head
+
+		local list = Instance.new("ScrollingFrame")
+		list.Size = UDim2.new(1, -12, 0, openH - 44)
+		list.Position = UDim2.fromOffset(6, 38)
+		list.BackgroundTransparency = 1
+		list.BorderSizePixel = 0
+		list.ScrollBarThickness = 3
+		list.CanvasSize = UDim2.new(0, 0, 0, 0)
+		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		list.Parent = box
+
+		local lay = Instance.new("UIListLayout")
+		lay.Padding = UDim.new(0, 4)
+		lay.SortOrder = Enum.SortOrder.LayoutOrder
+		lay.Parent = list
+
+		local open = false
+		local api = { Value = nil, OnSelect = nil }
+
+		local function setOpen(v)
+			open = v
+			arrow.Text = v and "^" or "v"
+			TweenService:Create(box, TweenInfo.new(0.15), {
+				Size = UDim2.new(1, 0, 0, v and openH or 36),
+			}):Play()
+		end
+
+		head.MouseButton1Click:Connect(function() setOpen(not open) end)
+
+		function api.SetOptions(items)
+			for _, ch in ipairs(list:GetChildren()) do
+				if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
+			end
+			if #items == 0 then
+				local e = Instance.new("TextLabel")
+				e.Size = UDim2.new(1, -6, 0, 26)
+				e.BackgroundTransparency = 1
+				e.Text = "Nada detectado"
+				e.TextColor3 = COL.dim
+				e.Font = Enum.Font.Gotham
+				e.TextSize = 12
+				e.TextXAlignment = Enum.TextXAlignment.Left
+				e.Parent = list
 				return
 			end
-			State.mode = "travel"
-			startFly()
-			if State.autoMin then setMinimized(true) end
-			status("Viaje activado")
-		else
-			if State.mode == "travel" then State.mode = nil end
-			status("Viaje apagado")
+			for i, item in ipairs(items) do
+				local b = Instance.new("TextButton")
+				b.Size = UDim2.new(1, -6, 0, 28)
+				b.BackgroundColor3 = Color3.fromRGB(28, 36, 56)
+				b.Text = "  " .. item.Text
+				b.TextColor3 = COL.text
+				b.Font = Enum.Font.GothamMedium
+				b.TextSize = 12
+				b.TextXAlignment = Enum.TextXAlignment.Left
+				b.LayoutOrder = i
+				b.Parent = list
+				corner(b, 6)
+				b.MouseButton1Click:Connect(function()
+					api.Value = item.Value
+					label.Text = item.Text
+					setOpen(false)
+					if api.OnSelect then pcall(api.OnSelect, item.Value, item.Text) end
+				end)
+			end
 		end
+
+		function api.SetText(t) label.Text = t end
+		return api
+	end
+
+	local function addSegment(parent, t, options, callback)
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, 0, 0, 72)
+		card.BackgroundColor3 = COL.card
+		card.BorderSizePixel = 0
+		card.Parent = parent
+		corner(card, 8)
+
+		local tl = Instance.new("TextLabel")
+		tl.Size = UDim2.new(1, -24, 0, 18)
+		tl.Position = UDim2.fromOffset(12, 8)
+		tl.BackgroundTransparency = 1
+		tl.Text = t
+		tl.TextColor3 = COL.text
+		tl.Font = Enum.Font.GothamBold
+		tl.TextSize = 12
+		tl.TextXAlignment = Enum.TextXAlignment.Left
+		tl.Parent = card
+
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -24, 0, 32)
+		row.Position = UDim2.fromOffset(12, 32)
+		row.BackgroundTransparency = 1
+		row.Parent = card
+
+		local lay = Instance.new("UIListLayout")
+		lay.FillDirection = Enum.FillDirection.Horizontal
+		lay.Padding = UDim.new(0, 6)
+		lay.Parent = row
+
+		local btns = {}
+		local function apply(key)
+			for k, b in pairs(btns) do
+				b.BackgroundColor3 = (k == key) and Color3.fromRGB(32, 62, 110) or Color3.fromRGB(24, 30, 46)
+			end
+			if callback then pcall(callback, key) end
+		end
+		for _, op in ipairs(options) do
+			local b = Instance.new("TextButton")
+			b.Size = UDim2.new(1 / #options, -6, 1, 0)
+			b.BackgroundColor3 = Color3.fromRGB(24, 30, 46)
+			b.Text = op.Text
+			b.TextColor3 = COL.text
+			b.Font = Enum.Font.GothamBold
+			b.TextSize = 11
+			b.AutoButtonColor = false
+			b.Parent = row
+			corner(b, 7)
+			btns[op.Key] = b
+			b.MouseButton1Click:Connect(function() apply(op.Key) end)
+		end
+		return apply
+	end
+
+	--// pestañas
+	local farmPage = addTab("Farmeo")
+	addHeader(farmPage, "ARMA")
+	weaponDrop = addDropdown(farmPage, "Elegir arma", 150)
+	weaponDrop.OnSelect = function(_, text)
+		State.weapon = text
+		ensureWeapon()
+	end
+	addHeader(farmPage, "FARMEO")
+	local farmToggle = addToggle(farmPage, "Farmeo automático",
+		"Detecta el Sea, elige el mob real de tu nivel y toma la misión.",
+		function(v)
+			if v then
+				State.mode = "farm"
+				startFly()
+				refreshSpawns()
+				refrescarNPCQuests()
+				Quest.entry = nil
+				Quest.spawnObj = nil
+				Quest.obj = nil
+				Quest.objAt = 0
+				Quest.fase = "tomar"
+				Quest.ultimoIntento = 0
+				Quest.ultimoCobro = 0
+				Quest.meta = 8
+				Quest.estado = "iniciando"
+				Quest.sinBajas = 0
+				Quest.prevBajas = 0
+				Quest.confirmada = false
+				Quest.npcAt = 0
+				Quest.npcUlt = 0
+				Quest.npcSub = 0
+				Quest.fallos = 0
+				Quest.adoptar = true
+				Quest.sea = seaActual()
+				Farm.enemy = nil
+				Farm.filtro = ""
+				Farm.contar = false
+				reiniciarBajas()
+				if State.autoMin then setMinimized(true) end
+				status("Farmeo activado")
+			else
+				if State.mode == "farm" then State.mode = nil end
+				Combat.enRango = false
+				Farm.contar = false
+				Farm.filtro = ""
+				Quest.estado = "off"
+				status("Farmeo apagado")
+			end
+		end)
+
+	addHeader(farmPage, "AUTO JEFES")
+	local bossToggle = addToggle(farmPage, "Auto jefes",
+		"Vuela al jefe vivo de tu nivel y le pega hasta matarlo.",
+		function(v)
+			if v then
+				State.mode = "boss"
+				startFly()
+				refreshSpawns()
+				if State.autoMin then setMinimized(true) end
+				status("Auto jefes activado")
+			else
+				if State.mode == "boss" then State.mode = nil end
+				Combat.enRango = false
+				status("Auto jefes apagado")
+			end
+		end)
+	addSegment(farmPage, "Margen de nivel de jefe", {
+		{ Key = "0", Text = "+0" },
+		{ Key = "100", Text = "+100" },
+		{ Key = "200", Text = "+200" },
+	}, function(k)
+		State.margenJefe = tonumber(k) or 0
 	end)
+	local infoJefes = Instance.new("TextLabel")
+	infoJefes.Size = UDim2.new(1, 0, 0, 40)
+	infoJefes.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	infoJefes.BorderSizePixel = 0
+	infoJefes.Text = "Solo ataca jefes con nivel menor o igual al tuyo."
+	infoJefes.TextColor3 = COL.dim
+	infoJefes.Font = Enum.Font.Gotham
+	infoJefes.TextSize = 10
+	infoJefes.TextWrapped = true
+	infoJefes.TextXAlignment = Enum.TextXAlignment.Left
+	infoJefes.Parent = farmPage
+	corner(infoJefes, 6)
 
-local setPage = addTab("Ajustes")
-addHeader(setPage, "VUELO")
-addSegment(setPage, "Velocidad", {
-	{ Key = "low", Text = "Lenta" },
-	{ Key = "mid", Text = "Normal" },
-	{ Key = "high", Text = "Rápida" },
-}, function(k)
-	State.speed = ({ low = 90, mid = 170, high = 260 })[k]
-end)
-addSegment(setPage, "Altura", {
-	{ Key = "low", Text = "Baja" },
-	{ Key = "mid", Text = "Normal" },
-	{ Key = "high", Text = "Alta" },
-}, function(k)
-	State.altura = ({ low = 18, mid = 45, high = 90 })[k]
-end)
-addSegment(setPage, "Altura de combate", {
-	{ Key = "low", Text = "5" },
-	{ Key = "mid", Text = "8" },
-	{ Key = "high", Text = "12" },
-}, function(k)
-	State.alturaCombate = ({ low = 5, mid = 8, high = 12 })[k]
-end)
-addHeader(setPage, "COMBATE")
-addToggle(setPage, "Usar habilidades Z/X/C/V",
-	"Apagado por defecto: el farm golpea por remoto, como el juego.",
-	function(v) State.skills = v end)
-addHeader(setPage, "DIAGNÓSTICO")
-local diagLabel = Instance.new("TextLabel")
-diagLabel.Size = UDim2.new(1, 0, 0, 300)
-diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
-diagLabel.BorderSizePixel = 0
-diagLabel.Text = "midiendo..."
-diagLabel.TextColor3 = COL.dim
-diagLabel.Font = Enum.Font.Code
-diagLabel.TextSize = 10
-diagLabel.TextWrapped = true
-diagLabel.TextXAlignment = Enum.TextXAlignment.Left
-diagLabel.TextYAlignment = Enum.TextYAlignment.Top
-diagLabel.Parent = setPage
-corner(diagLabel, 6)
+	addHeader(farmPage, "AUTO FRUTAS")
+	local frutaToggle = addToggle(farmPage, "Auto frutas",
+		"Vuela a las frutas tiradas en el mar y las recoge.",
+		function(v)
+			if v then
+				State.mode = "frutas"
+				startFly()
+				Frutas.ultimoProfundo = 0
+				escanearFrutasCarpetas()
+				if State.autoMin then setMinimized(true) end
+				status("Auto frutas activado")
+			else
+				if State.mode == "frutas" then State.mode = nil end
+				status("Auto frutas apagado")
+			end
+		end)
+	local infoFrutas = Instance.new("TextLabel")
+	infoFrutas.Size = UDim2.new(1, 0, 0, 54)
+	infoFrutas.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	infoFrutas.BorderSizePixel = 0
+	infoFrutas.Text = "Busca frutas tiradas en todo el mar (sea 1, 2 o 3), vuela a la más cercana y la toca para recogerla."
+	infoFrutas.TextColor3 = COL.dim
+	infoFrutas.Font = Enum.Font.Gotham
+	infoFrutas.TextSize = 10
+	infoFrutas.TextWrapped = true
+	infoFrutas.TextXAlignment = Enum.TextXAlignment.Left
+	infoFrutas.Parent = farmPage
+	corner(infoFrutas, 6)
 
-selectTab("Farmeo")
+	local chestPage = addTab("Cofres")
+	addHeader(chestPage, "COFRES")
+	local chestToggle = addToggle(chestPage, "Auto cofres",
+		"Recorre el mapa entero abriendo todos los cofres.",
+		function(v)
+			if v then
+				State.mode = "chests"
+				startFly()
+				escanearCarpetasCofre()
+				Cofres.ultimoProfundo = 0
+				if State.autoMin then setMinimized(true) end
+				status("Cofres activado")
+			else
+				if State.mode == "chests" then State.mode = nil end
+				status("Cofres apagado")
+			end
+		end)
+	local infoCofres = Instance.new("TextLabel")
+	infoCofres.Size = UDim2.new(1, 0, 0, 54)
+	infoCofres.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	infoCofres.BorderSizePixel = 0
+	infoCofres.Text = "Solo cofres reales (Chest/Cofre). Si un cofre no responde al primer toque, se pega a él y reintenta."
+	infoCofres.TextColor3 = COL.dim
+	infoCofres.Font = Enum.Font.Gotham
+	infoCofres.TextSize = 10
+	infoCofres.TextWrapped = true
+	infoCofres.TextXAlignment = Enum.TextXAlignment.Left
+	infoCofres.Parent = chestPage
+	corner(infoCofres, 6)
+
+	local espPage = addTab("ESP")
+	addHeader(espPage, "FRUTAS")
+	local espFrutas = addToggle(espPage, "ESP de frutas",
+		"Muestra las frutas tiradas en todo el mar con nombre y distancia.",
+		function(v)
+			State.esp = v
+			if not v then limpiarFrutas() end
+		end)
+	addHeader(espPage, "ISLAS")
+	local espIslas = addToggle(espPage, "ESP de islas",
+		"Muestra todas las islas del mar con su distancia.",
+		function(v)
+			State.espIslas = v
+			if not v then limpiarIslas() end
+		end)
+
+	local tpPage = addTab("Teleport")
+	addHeader(tpPage, "ISLAS")
+	islandDrop = addDropdown(tpPage, "Elegir destino", 170)
+	islandDrop.OnSelect = function(_, text)
+		for _, isl in ipairs(Scan.islands) do
+			if isl.name == text then
+				State.travelPos = isl.pos + Vector3.new(0, 30, 0)
+				break
+			end
+		end
+	end
+	addHeader(tpPage, "TELETRANSPORTE")
+	travelToggle = addToggle(tpPage, "Ir a la isla",
+		"Vuela al destino y se queda flotando ahí.",
+		function(v)
+			if v then
+				if not State.travelPos then
+					status("Elige una isla primero")
+					travelToggle.Set(false, true)
+					return
+				end
+				State.mode = "travel"
+				startFly()
+				if State.autoMin then setMinimized(true) end
+				status("Viaje activado")
+			else
+				if State.mode == "travel" then State.mode = nil end
+				status("Viaje apagado")
+			end
+		end)
+
+	local setPage = addTab("Ajustes")
+	addHeader(setPage, "VUELO")
+	addSegment(setPage, "Velocidad", {
+		{ Key = "low", Text = "Lenta" },
+		{ Key = "mid", Text = "Normal" },
+		{ Key = "high", Text = "Rápida" },
+	}, function(k)
+		State.speed = ({ low = 90, mid = 170, high = 260 })[k]
+	end)
+	addSegment(setPage, "Altura", {
+		{ Key = "low", Text = "Baja" },
+		{ Key = "mid", Text = "Normal" },
+		{ Key = "high", Text = "Alta" },
+	}, function(k)
+		State.altura = ({ low = 18, mid = 45, high = 90 })[k]
+	end)
+	addSegment(setPage, "Altura de combate", {
+		{ Key = "low", Text = "5" },
+		{ Key = "mid", Text = "8" },
+		{ Key = "high", Text = "12" },
+	}, function(k)
+		State.alturaCombate = ({ low = 5, mid = 8, high = 12 })[k]
+	end)
+	addHeader(setPage, "COMBATE")
+	addToggle(setPage, "Usar habilidades Z/X/C/V",
+		"Apagado por defecto: el farm golpea por remoto, como el juego.",
+		function(v) State.skills = v end)
+	addHeader(setPage, "DIAGNÓSTICO")
+	diagLabel = Instance.new("TextLabel")
+	diagLabel.Size = UDim2.new(1, 0, 0, 300)
+	diagLabel.BackgroundColor3 = Color3.fromRGB(16, 21, 34)
+	diagLabel.BorderSizePixel = 0
+	diagLabel.Text = "midiendo..."
+	diagLabel.TextColor3 = COL.dim
+	diagLabel.Font = Enum.Font.Code
+	diagLabel.TextSize = 10
+	diagLabel.TextWrapped = true
+	diagLabel.TextXAlignment = Enum.TextXAlignment.Left
+	diagLabel.TextYAlignment = Enum.TextYAlignment.Top
+	diagLabel.Parent = setPage
+	corner(diagLabel, 6)
+
+	selectTab("Farmeo")
+end
 
 --// ---------- atacante ----------
 task.spawn(function()
@@ -3353,7 +3362,6 @@ LP.CharacterAdded:Connect(function()
 end)
 
 --// ---------- minimizar / cerrar ----------
-local minimized = false
 setMinimized = function(v)
 	minimized = v and true or false
 	tabsBar.Visible = not minimized
@@ -3373,4 +3381,4 @@ getgenv().KAB_Unload = function()
 	getgenv().KAB_Unload = nil
 end
 
-status("KAB HUB v7.0 cargado")
+status("KAB HUB v7.1 cargado")
