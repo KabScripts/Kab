@@ -1,4 +1,4 @@
---// KAB HUB v7.4 · Blox Fruits · archivo único
+--// KAB HUB v7.5 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -66,12 +66,18 @@ local function normalizar(s)
 end
 
 local function puntajeMob(n, m)
-	if m == "" or n == "" then return 0 end
+	if m == nil or m == "" or n == "" then return 0 end
 	if n == m then return 4 end
 	if string.sub(n, 1, #m) == m then return 3 end
 	if string.find(n, m, 1, true) then return 2 end
 	if string.find(n, "mummy", 1, true) and string.find(m, "mummy", 1, true) then return 2 end
 	return 0
+end
+
+-- filtro vacío = cualquier mob
+local function filtroOk(nameN, filtro)
+	if filtro == nil or filtro == "" then return true end
+	return puntajeMob(nameN, filtro) > 0
 end
 
 local function groundAt(pos)
@@ -377,14 +383,24 @@ local function refreshEnemies()
 	Scan.enemies = out
 end
 
+-- parser tolerante: "Bandit [Lv. 5]", "Lv 1500 Pirate Millionaire", "Pirate Lv1500"
+local function parseSpawn(nombre)
+	local n = tostring(nombre)
+	local lvl = tonumber(string.match(n, "Lv%.?%s*(%d+)"))
+	if not lvl then lvl = tonumber(string.match(n, "(%d+)")) end
+	local name = n:gsub("%[.-%]", ""):gsub("Lv%.?%s*%d+", ""):gsub("%s+", " ")
+	name = name:gsub("^%s+", ""):gsub("%s+$", "")
+	if name == "" then name = n end
+	return name, lvl
+end
+
 local function refreshSpawns()
 	local out = {}
 	local wo = WS:FindFirstChild("_WorldOrigin")
 	local folder = wo and wo:FindFirstChild("EnemySpawns")
 	if folder then
 		for _, o in ipairs(folder:GetChildren()) do
-			local lvl = tonumber(string.match(o.Name, "Lv%.?%s*(%d+)"))
-			local name = string.match(o.Name, "^(.-)%s*%[") or o.Name
+			local name, lvl = parseSpawn(o.Name)
 			local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
 			if lvl and part then
 				local esBoss = string.find(string.lower(o.Name), "boss", 1, true) ~= nil
@@ -664,7 +680,7 @@ local function atacarZona(pos, radio, filtro)
 	if not pos then return 0 end
 	local n = 0
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 and (not filtro or puntajeMob(e.nameN, filtro) > 0) then
+		if e.hrp.Parent and e.hum.Health > 0 and filtroOk(e.nameN, filtro) then
 			if (e.hrp.Position - pos).Magnitude <= radio then
 				if golpe(e.model:FindFirstChild("Head") or e.hrp) then
 					n = n + 1
@@ -691,7 +707,7 @@ end
 local function buscarEnemigo(pos, radio, filtro)
 	local mejor, mejorD = nil, radio or math.huge
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 and (not filtro or puntajeMob(e.nameN, filtro) > 0) then
+		if e.hrp.Parent and e.hum.Health > 0 and filtroOk(e.nameN, filtro) then
 			local d = (e.hrp.Position - pos).Magnitude
 			if d < mejorD then
 				mejor, mejorD = e, d
@@ -753,10 +769,10 @@ local function reiniciarBajas()
 end
 
 local function contarBajas(hrp, filtro)
+	if filtro == nil or filtro == "" then return end
 	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 and filtro and filtro ~= "" then
-			if puntajeMob(e.nameN, filtro) > 0
-				and (e.hrp.Position - hrp.Position).Magnitude <= CONFIG.RadioAtaque + 6 then
+		if e.hrp.Parent and e.hum.Health > 0 and puntajeMob(e.nameN, filtro) > 0 then
+			if (e.hrp.Position - hrp.Position).Magnitude <= CONFIG.RadioAtaque + 6 then
 				Bajas.vistos[e.model] = true
 			end
 		end
@@ -862,7 +878,6 @@ do
 	if not CommF then CommF = RS:FindFirstChild("CommF_", true) end
 end
 
--- invokeCommF con TIEMPO LÍMITE: nunca puede colgar el bucle principal
 local function invokeCommF(...)
 	if not CommF then return nil end
 	local args = { ... }
@@ -1054,6 +1069,7 @@ local Quest = {
 	ultimoIntento = 0, ultimoCobro = 0, recompensas = 0, meta = 8,
 	sinBajas = 0, prevBajas = 0, confirmada = false,
 	npcAt = 0, npcUlt = 0, npcSub = 0, fallos = 0, adoptar = false,
+	libreAt = 0,
 }
 
 local Vetos = {}
@@ -1095,7 +1111,6 @@ local function refrescarNPCQuests()
 	NPCQ.at = os.clock()
 end
 
--- NO BLOQUEANTE: la consulta al remoto se hace en segundo plano
 local MejorNPC = { nombre = nil, at = 0, ocupado = false }
 local function preguntarMejorNPC()
 	if not MejorNPC.ocupado and os.clock() - MejorNPC.at > 15 then
@@ -1172,7 +1187,7 @@ end
 local function mobExiste(entry)
 	if #Scan.spawns == 0 then return true end
 	for _, s in ipairs(Scan.spawns) do
-		if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 3 then
+		if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 2 then
 			return true
 		end
 	end
@@ -1219,7 +1234,7 @@ local function elegirObjetivoQuest()
 		local spawn = nil
 		local mejorD = math.huge
 		for _, s in ipairs(Scan.spawns) do
-			if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 3 then
+			if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 2 then
 				local d = (s.pos - entry.mon).Magnitude
 				if d < mejorD then
 					mejorD, spawn = d, s
@@ -1251,7 +1266,7 @@ local function elegirObjetivoQuest()
 	local spawn = nil
 	local mejorD = math.huge
 	for _, s in ipairs(Scan.spawns) do
-		if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 3 then
+		if not s.boss and puntajeMob(s.nameN, entry.mobN) >= 2 then
 			local d = (s.pos - entry.mon).Magnitude
 			if d < mejorD then
 				mejorD, spawn = d, s
@@ -1324,7 +1339,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v74" then return true end
+		if p.Name == "KAB_v75" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1356,49 +1371,44 @@ local function aceptarDialogo()
 	return false
 end
 
+-- SIEMPRE vuela hacia el NPC
 local function irAlNpc(entry, hrp)
 	local q = npcQuestCerca(entry.q)
 	local destino = (q and q.pos) or entry.q
 	local dq = (destino - hrp.Position).Magnitude
 
-	if Quest.npcUlt == 0 then
-		Quest.npcUlt = dq
-		Quest.npcAt = os.clock()
+	if dq <= 12 then
+		Quest.npcAt = 0
+		Quest.npcUlt = 0
+		Quest.npcSub = 0
+		return true, destino, false
 	end
-	if dq < Quest.npcUlt - 8 then
-		Quest.npcUlt = dq
-		Quest.npcAt = os.clock()
-	end
-	if os.clock() - Quest.npcAt > 6 then
-		Quest.npcAt = os.clock()
-		Quest.npcUlt = dq
-		Quest.npcSub = Quest.npcSub + 1
-		if Quest.npcSub >= 3 then
-			return false, destino, true
+
+	if dq > 150 then
+		if Quest.npcUlt == 0 then
+			Quest.npcUlt = dq
+			Quest.npcAt = os.clock()
 		end
-		goTo(Vector3.new(hrp.Position.X, hrp.Position.Y + 250, hrp.Position.Z))
-		status("Atascado · subiendo y reintentando (" .. Quest.npcSub .. ")")
-		return false, destino, false
+		if dq < Quest.npcUlt - 8 then
+			Quest.npcUlt = dq
+			Quest.npcAt = os.clock()
+		end
+		if os.clock() - Quest.npcAt > 8 then
+			Quest.npcAt = os.clock()
+			Quest.npcUlt = dq
+			Quest.npcSub = Quest.npcSub + 1
+			if Quest.npcSub >= 3 then
+				return false, destino, true
+			end
+			goTo(Vector3.new(hrp.Position.X, hrp.Position.Y + 250, hrp.Position.Z))
+			status("Atascado · subiendo (" .. Quest.npcSub .. ")")
+			return false, destino, false
+		end
 	end
 
-	if hrp.Position.Y < destino.Y - 300 then
-		goTo(Vector3.new(hrp.Position.X, destino.Y + 180, hrp.Position.Z))
-		status("Recuperando altura · " .. entry.mob)
-		return false, destino, false
-	end
-
-	if dq > 60 then
-		goTo(Vector3.new(destino.X, destino.Y + State.altura, destino.Z))
-		status(string.format("%s · al NPC · %d m", entry.mob, math.floor(dq)))
-		return false, destino, false
-	end
-
-	goTo(destino + Vector3.new(0, 3, 0))
-	if dq > 12 then
-		status(string.format("%s · acercándome · %d m", entry.mob, math.floor(dq)))
-		return false, destino, false
-	end
-	return true, destino, false
+	goTo(Vector3.new(destino.X, destino.Y + math.min(State.altura, 60), destino.Z))
+	status(string.format("%s · al NPC · %d m", entry.mob, math.floor(dq)))
+	return false, destino, false
 end
 
 local function empezarCombate(entry, meta, prog)
@@ -1417,6 +1427,13 @@ local function empezarCombate(entry, meta, prog)
 	Farm.contar = true
 	Combat.enRango = false
 	status(string.format("Misión aceptada: %d %s", meta, entry.mob))
+end
+
+local function modoLibre()
+	Farm.filtro = ""
+	Farm.contar = false
+	Quest.estado = "farmeo por nivel"
+	farmTick()
 end
 
 local function aceptarPorDialogo(entry, hrp)
@@ -1446,14 +1463,16 @@ local function aceptarPorDialogo(entry, hrp)
 			empezarCombate(entry, pedido, prog)
 		else
 			Quest.fallos = Quest.fallos + 1
-			if Quest.fallos >= 4 then
-				Vetos["LV" .. entry.lv] = os.clock() + 120
+			if Quest.fallos >= 2 then
+				Quest.fase = "libre"
+				Quest.libreAt = os.clock()
 				Quest.obj = nil
 				Quest.objAt = 0
 				Quest.fallos = 0
-				status("El NPC no dio misión · probando otro nivel")
+				Farm.spawn = nil
+				status("NPC no responde · farmeo por nivel")
 			else
-				status(string.format("Reintentando diálogo (%d/4)", Quest.fallos))
+				status("Reintentando diálogo")
 			end
 		end
 	end
@@ -1484,9 +1503,24 @@ local function questTick()
 		Quest.prevBajas = 0
 		Quest.sinBajas = ahora
 		Farm.enemy = nil
+		Farm.spawn = nil
 		Farm.filtro = ""
 		Farm.contar = false
 		Combat.enRango = false
+	end
+
+	if Quest.fase == "libre" then
+		modoLibre()
+		if ahora - Quest.libreAt > 30 then
+			Quest.libreAt = ahora
+			local obj = elegirObjetivoQuest()
+			if obj then
+				Quest.obj = obj
+				Quest.fase = "tomar"
+				Farm.spawn = nil
+			end
+		end
+		return
 	end
 
 	if Quest.fase == "tomar" then
@@ -1498,9 +1532,10 @@ local function questTick()
 			Quest.obj = elegirObjetivoQuest()
 		end
 		if not Quest.obj then
-			Quest.estado = "sin objetivo"
-			Combat.enRango = false
-			status("No hay misiones disponibles para tu nivel")
+			Quest.fase = "libre"
+			Quest.libreAt = ahora
+			Farm.spawn = nil
+			status("Sin misión válida · farmeo por nivel")
 			return
 		end
 
@@ -1535,7 +1570,16 @@ local function questTick()
 			Vetos[entry.name .. "#" .. entry.idx] = ahora + 180
 			Quest.obj = nil
 			Quest.objAt = 0
-			status("NPC inalcanzable · probando otra misión")
+			Quest.fallos = Quest.fallos + 1
+			if Quest.fallos >= 2 then
+				Quest.fase = "libre"
+				Quest.libreAt = ahora
+				Quest.fallos = 0
+				Farm.spawn = nil
+				status("NPC inalcanzable · farmeo por nivel")
+			else
+				status("NPC inalcanzable · probando otra")
+			end
 			return
 		end
 
@@ -1584,10 +1628,19 @@ local function questTick()
 				Quest.obj = nil
 				Quest.objAt = 0
 				Quest.confirmada = false
+				Quest.fallos = Quest.fallos + 1
 				Farm.filtro = ""
 				Farm.contar = false
 				Combat.enRango = false
-				status("Misión no confirmada · probando otra")
+				if Quest.fallos >= 2 then
+					Quest.fase = "libre"
+					Quest.libreAt = ahora
+					Quest.fallos = 0
+					Farm.spawn = nil
+					status("Misión no confirmada · farmeo por nivel")
+				else
+					status("Misión no confirmada · probando otra")
+				end
 				return
 			end
 
@@ -1645,11 +1698,20 @@ local function questTick()
 			Quest.objAt = 0
 			Quest.sinBajas = ahora
 			Quest.confirmada = false
+			Quest.fallos = Quest.fallos + 1
 			Farm.contar = false
 			Farm.filtro = ""
 			Farm.enemy = nil
 			Combat.enRango = false
-			status("Sin enemigos de la misión · eligiendo otra")
+			if Quest.fallos >= 2 then
+				Quest.fase = "libre"
+				Quest.libreAt = ahora
+				Quest.fallos = 0
+				Farm.spawn = nil
+				status("Sin mobs de misión · farmeo por nivel")
+			else
+				status("Sin enemigos de la misión · eligiendo otra")
+			end
 			return
 		end
 
@@ -1710,6 +1772,7 @@ local function questTick()
 			Quest.npcAt = 0
 			Quest.npcUlt = 0
 			Quest.npcSub = 0
+			Quest.fallos = 0
 			Farm.enemy = nil
 			Farm.contar = false
 			Farm.filtro = ""
@@ -2323,7 +2386,7 @@ task.spawn(function()
 			local _, hrp = getChar()
 			if hrp then
 				atacarZona(hrp.Position, CONFIG.RadioAtaque,
-					(State.mode == "farm") and (Farm.filtro or "") or nil)
+					(State.mode == "farm") and Farm.filtro or nil)
 			end
 		end
 	end
@@ -2431,14 +2494,18 @@ local function tick()
 			local q, dq = npcQuestCerca(hh.Position)
 			if q then npcQ = string.format("%s · %d m", q.model.Name, math.floor(dq)) end
 		end
+		local sp = "-"
+		if Farm.spawn then
+			sp = string.format("%s [%d]", Farm.spawn.name, Farm.spawn.level)
+		end
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nNivel misión: %d\nBajas: %d/%d\nCobros: %d\nNPC quest: %s\nDestino: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %s\nMar: %d\nEnemigos: %d\nSpawns: %d\nIslas: %d\nModo: %s\nFase: %s\nMisión: %s\nSpawn actual: %s\nBajas: %d/%d\nCobros: %d\nNPC quest: %s\nDestino: %s\nCommF: %s\nRemotos: %s\nVuelo: %s\nError: %s",
 			latido, tostring(playerLevel()), seaActual(), #Scan.enemies, #Scan.spawns,
 			#Scan.islands, tostring(State.mode), tostring(Quest.fase),
 			(Quest.entry and (Quest.entry.name ~= ""
 				and string.format("%s #%d · %s", Quest.entry.name, Quest.entry.idx, Quest.entry.mob)
 				or ("[diálogo] " .. Quest.entry.mob)) or "-"),
-			(Quest.entry and Quest.entry.lv or 0),
+			sp,
 			Bajas.n, Quest.meta, Quest.recompensas, npcQ, dst,
 			CommF and "OK" or "FALTA",
 			(regAtk and regHit) and "OK" or "FALTAN",
@@ -2475,6 +2542,7 @@ LP.CharacterAdded:Connect(function()
 	Quest.sinBajas = 0
 	Quest.prevBajas = 0
 	Farm.enemy = nil
+	Farm.spawn = nil
 	Farm.filtro = ""
 	Farm.contar = false
 	reiniciarBajas()
@@ -2519,7 +2587,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v74", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v75", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2546,7 +2614,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v7.4", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v7.5", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2823,7 +2891,7 @@ local function construirUI()
 	end
 	addHeader(farmPage, "FARMEO")
 	addToggle(farmPage, "Farmeo automático",
-		"Detecta el Sea, elige la misión de tu nivel y la completa.",
+		"Toma la misión de tu nivel y la completa. Si no hay, farmea por nivel.",
 		function(v)
 			if v then
 				State.mode = "farm"
@@ -2847,8 +2915,10 @@ local function construirUI()
 				Quest.npcSub = 0
 				Quest.fallos = 0
 				Quest.adoptar = true
+				Quest.libreAt = 0
 				Quest.sea = seaActual()
 				Farm.enemy = nil
+				Farm.spawn = nil
 				Farm.filtro = ""
 				Farm.contar = false
 				reiniciarBajas()
@@ -3001,4 +3071,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v7.4 cargado")
+status("KAB HUB v7.5 cargado")
