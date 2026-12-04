@@ -1,4 +1,4 @@
---// KAB HUB v9.8 · Blox Fruits · archivo único
+--// KAB HUB v9.9 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -66,7 +66,6 @@ local function crearCarga()
 
 	local ANCHO, ALTO = 380, 172
 
-	-- halo led giratorio alrededor del panel
 	local halo = Instance.new("Frame")
 	halo.Size = UDim2.fromOffset(ANCHO + 20, ALTO + 20)
 	halo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -104,7 +103,6 @@ local function crearCarga()
 		end
 	end)
 
-	-- panel
 	local marco = Instance.new("Frame")
 	marco.Size = UDim2.fromOffset(ANCHO, ALTO)
 	marco.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -129,7 +127,6 @@ local function crearCarga()
 		TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
 		{ Transparency = 0.7 }):Play()
 
-	-- titulo con degradado led
 	local titulo = Instance.new("TextLabel")
 	titulo.Size = UDim2.new(1, -40, 0, 44)
 	titulo.Position = UDim2.fromOffset(20, 16)
@@ -170,7 +167,6 @@ local function crearCarga()
 		end
 	end)
 
-	-- subtitulo / porcentaje
 	loadTxt = Instance.new("TextLabel")
 	loadTxt.Size = UDim2.new(1, -40, 0, 18)
 	loadTxt.Position = UDim2.fromOffset(20, 62)
@@ -183,7 +179,6 @@ local function crearCarga()
 	loadTxt.ZIndex = 4
 	loadTxt.Parent = marco
 
-	-- barra
 	local fondo = Instance.new("Frame")
 	fondo.Size = UDim2.new(1, -60, 0, 14)
 	fondo.Position = UDim2.fromOffset(30, 96)
@@ -246,7 +241,6 @@ local function crearCarga()
 		end
 	end)
 
-	-- fila de leds persiguiendose
 	local filaLed = Instance.new("Frame")
 	filaLed.Size = UDim2.new(1, -60, 0, 8)
 	filaLed.Position = UDim2.fromOffset(30, 132)
@@ -2182,14 +2176,14 @@ end
 
 --// ---------- eventos marinos ----------
 local Eventos = { objetivo = nil, buscarAt = 0, golpeAt = 0, nombre = "-",
-	patrulla = nil, patrullaAt = 0 }
+	patrulla = nil, patrullaAt = 0, profundoAt = 0, escaneando = false, cache = {} }
 
 local EVENTOS_PISTAS = {
 	"leviathan", "leviatán", "leviatan",
 	"shark", "tiburon", "tiburón",
 	"terror",
 	"seabeast", "sea beast", "seamonster", "sea monster",
-	"monster", "monstruo", "kraken",
+	"beast", "monster", "monstruo", "kraken",
 	"rumbling", "waterspout", "whirlpool",
 }
 
@@ -2210,6 +2204,34 @@ local function parteDeEvento(m)
 	return m:FindFirstChildWhichIsA("BasePart", true)
 end
 
+local function escanearEventosProfundo()
+	local out, cola, cuenta = {}, { { WS, 0 } }, 0
+	while #cola > 0 and cuenta < 5000 do
+		local nodo = table.remove(cola)
+		local obj, prof = nodo[1], nodo[2]
+		for _, m in ipairs(obj:GetChildren()) do
+			cuenta = cuenta + 1
+			if cuenta % 800 == 0 then
+				task.wait()
+				if not running then return end
+			end
+			if (m:IsA("Model") or m:IsA("BasePart")) and esNombreEvento(m.Name)
+				and not m:IsDescendantOf(LP) and not Players:GetPlayerFromCharacter(m) then
+				local part = parteDeEvento(m)
+				if part and part.Position.Y > -100 then
+					local hum = m:FindFirstChildOfClass("Humanoid")
+					table.insert(out, { model = m, part = part, hum = hum, name = m.Name,
+						hp = hum and hum.Health or nil })
+				end
+			end
+			if prof < 4 and not m:IsA("BasePart") then
+				table.insert(cola, { m, prof + 1 })
+			end
+		end
+	end
+	Eventos.cache = out
+end
+
 local function buscarEventoMarino(hrp)
 	local mejor, mejorD = nil, math.huge
 
@@ -2219,7 +2241,6 @@ local function buscarEventoMarino(hrp)
 		if not esNombreEvento(m.Name) then return end
 		if m:IsDescendantOf(LP) then return end
 		if Players:GetPlayerFromCharacter(m) then return end
-		if esCarpetaNPC(m.Name) then return end
 		local part = parteDeEvento(m)
 		if not part or part.Position.Y < -100 then return end
 		local d = (part.Position - hrp.Position).Magnitude
@@ -2251,6 +2272,16 @@ local function buscarEventoMarino(hrp)
 		for _, m in ipairs(cont:GetChildren()) do probar(m) end
 	end
 
+	for _, e in ipairs(Eventos.cache) do
+		if e.model.Parent and e.part.Parent and (not e.hum or e.hum.Health > 0) then
+			local d = (e.part.Position - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor = e
+				mejorD = d
+			end
+		end
+	end
+
 	return mejor, mejorD
 end
 
@@ -2260,6 +2291,15 @@ local function eventoTick()
 	if not Fly.on then startFly() end
 	ensureWeapon()
 	local ahora = os.clock()
+
+	if ahora - Eventos.profundoAt > 5 and not Eventos.escaneando then
+		Eventos.profundoAt = ahora
+		Eventos.escaneando = true
+		task.spawn(function()
+			pcall(escanearEventosProfundo)
+			Eventos.escaneando = false
+		end)
+	end
 
 	if ahora - Eventos.buscarAt > 1 then
 		Eventos.buscarAt = ahora
@@ -2730,6 +2770,7 @@ LP.CharacterAdded:Connect(function()
 	Farm.contar = false
 	Raid.enemy = nil
 	Eventos.objetivo = nil
+	Eventos.cache = {}
 	reiniciarBajas()
 	if State.mode then startFly() end
 end)
@@ -2800,7 +2841,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v9.8", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.9", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2914,9 +2955,9 @@ local function construirUI()
 			BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
 			CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			Visible = false }, content)
-		mk("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 34),
+		mk("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 30),
 			PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, page)
-		mk("UIListLayout", { Padding = UDim.new(0, 8) }, page)
+		mk("UIListLayout", { Padding = UDim.new(0, 6) }, page)
 		pages[name] = page
 		tabButtons[name] = b
 		b.MouseButton1Click:Connect(function() selectTab(name) end)
@@ -2930,15 +2971,15 @@ local function construirUI()
 	end
 
 	local function addToggle(parent, t, desc, callback)
-		local card = mk("Frame", { Size = UDim2.new(1, 0, 0, 54),
+		local card = mk("Frame", { Size = UDim2.new(1, 0, 0, 50),
 			BackgroundColor3 = COL.card, BorderSizePixel = 0 }, parent)
 		corner(card, 8)
 		local line = stroke(card, COL.stroke, 1, 0.5)
-		mk("TextLabel", { Size = UDim2.new(1, -80, 0, 18), Position = UDim2.fromOffset(12, 8),
+		mk("TextLabel", { Size = UDim2.new(1, -78, 0, 18), Position = UDim2.fromOffset(12, 5),
 			BackgroundTransparency = 1, Text = t, TextColor3 = COL.text,
 			Font = Enum.Font.GothamBold, TextSize = 13,
-			TextXAlignment = Enum.TextXAlignment.Left }, card)
-		mk("TextLabel", { Size = UDim2.new(1, -80, 0, 26), Position = UDim2.fromOffset(12, 26),
+			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, card)
+		mk("TextLabel", { Size = UDim2.new(1, -78, 0, 24), Position = UDim2.fromOffset(12, 22),
 			BackgroundTransparency = 1, Text = desc, TextColor3 = COL.dim,
 			Font = Enum.Font.Gotham, TextSize = 10, TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Left }, card)
@@ -3037,15 +3078,15 @@ local function construirUI()
 	end
 
 	local function addSegment(parent, t, options, callback)
-		local card = mk("Frame", { Size = UDim2.new(1, 0, 0, 72),
+		local card = mk("Frame", { Size = UDim2.new(1, 0, 0, 68),
 			BackgroundColor3 = COL.card, BorderSizePixel = 0 }, parent)
 		corner(card, 8)
-		mk("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 8),
+		mk("TextLabel", { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 7),
 			BackgroundTransparency = 1, Text = t, TextColor3 = COL.text,
 			Font = Enum.Font.GothamBold, TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Left }, card)
-		local row = mk("Frame", { Size = UDim2.new(1, -24, 0, 32),
-			Position = UDim2.fromOffset(12, 32), BackgroundTransparency = 1 }, card)
+		local row = mk("Frame", { Size = UDim2.new(1, -24, 0, 30),
+			Position = UDim2.fromOffset(12, 30), BackgroundTransparency = 1 }, card)
 		mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal,
 			Padding = UDim.new(0, 6) }, row)
 
@@ -3069,13 +3110,11 @@ local function construirUI()
 	end
 
 	local farmPage = addTab("Farmeo")
-	addHeader(farmPage, "ARMA")
 	weaponDrop = addDropdown(farmPage, "Elegir arma", 150)
 	weaponDrop.OnSelect = function(_, text)
 		State.weapon = text
 		ensureWeapon()
 	end
-	addHeader(farmPage, "FARMEO")
 	addToggle(farmPage, "Farmeo automático",
 		"Isla de tu nivel → NPC → misión → matar → volver.",
 		function(v)
@@ -3110,7 +3149,6 @@ local function construirUI()
 			end
 		end)
 
-	addHeader(farmPage, "AUTO JEFES")
 	addToggle(farmPage, "Auto jefes",
 		"Vuela al jefe vivo de tu nivel y le pega hasta matarlo.",
 		function(v)
@@ -3132,7 +3170,6 @@ local function construirUI()
 		{ Key = "200", Text = "+200" },
 	}, function(k) State.margenJefe = tonumber(k) or 0 end)
 
-	addHeader(farmPage, "AUTO FRUTAS")
 	addToggle(farmPage, "Auto frutas",
 		"Vuela a las frutas tiradas en el mar y las recoge.",
 		function(v)
@@ -3149,7 +3186,6 @@ local function construirUI()
 			end
 		end)
 
-	addHeader(farmPage, "AUTO RAID")
 	addToggle(farmPage, "Auto raid",
 		"Entra a la fábrica, se pone sobre el núcleo y le pega al jefe cuando esté activo.",
 		function(v)
@@ -3173,7 +3209,6 @@ local function construirUI()
 			end
 		end)
 
-	addHeader(farmPage, "AUTO EVENTOS MARINOS")
 	addToggle(farmPage, "Auto eventos marinos",
 		"Busca en el océano al Leviathan, Tiburón y demás eventos y les pega.",
 		function(v)
@@ -3185,6 +3220,8 @@ local function construirUI()
 				Eventos.nombre = "-"
 				Eventos.patrulla = nil
 				Eventos.patrullaAt = 0
+				Eventos.profundoAt = 0
+				Eventos.cache = {}
 				refreshEnemies()
 				if State.autoMin then setMinimized(true) end
 				status("Auto eventos marinos activado")
@@ -3197,7 +3234,6 @@ local function construirUI()
 		end)
 
 	local chestPage = addTab("Cofres")
-	addHeader(chestPage, "COFRES")
 	addToggle(chestPage, "Auto cofres",
 		"Recorre el mapa entero abriendo todos los cofres.",
 		function(v)
@@ -3219,14 +3255,12 @@ local function construirUI()
 		TextXAlignment = Enum.TextXAlignment.Left }, chestPage)
 
 	local espPage = addTab("ESP")
-	addHeader(espPage, "FRUTAS")
 	addToggle(espPage, "ESP de frutas",
 		"Muestra las frutas tiradas con nombre y distancia.",
 		function(v)
 			State.esp = v
 			if not v then limpiarFrutas() end
 		end)
-	addHeader(espPage, "ISLAS")
 	addToggle(espPage, "ESP de islas",
 		"Muestra todas las islas del mar con su distancia.",
 		function(v)
@@ -3235,7 +3269,6 @@ local function construirUI()
 		end)
 
 	local tpPage = addTab("Teleport")
-	addHeader(tpPage, "ISLAS")
 	islandDrop = addDropdown(tpPage, "Elegir destino", 170)
 	islandDrop.OnSelect = function(_, text)
 		for _, isl in ipairs(Scan.islands) do
@@ -3245,7 +3278,6 @@ local function construirUI()
 			end
 		end
 	end
-	addHeader(tpPage, "TELETRANSPORTE")
 	travelToggle = addToggle(tpPage, "Ir a la isla",
 		"Vuela al destino y se queda flotando ahí.",
 		function(v)
@@ -3266,11 +3298,9 @@ local function construirUI()
 		end)
 
 	local setPage = addTab("Ajustes")
-	addHeader(setPage, "SEGURIDAD")
 	addToggle(setPage, "Modo seguro",
 		"Menos golpes por segundo, sin teleport a cofres y radio de ataque menor.",
 		function(v) State.seguro = v end)
-	addHeader(setPage, "VUELO")
 	addSegment(setPage, "Velocidad", {
 		{ Key = "low", Text = "Lenta" }, { Key = "mid", Text = "Normal" }, { Key = "high", Text = "Rápida" },
 	}, function(k) State.speed = ({ low = 90, mid = 170, high = 260 })[k] end)
@@ -3280,7 +3310,6 @@ local function construirUI()
 	addSegment(setPage, "Altura de combate", {
 		{ Key = "low", Text = "5" }, { Key = "mid", Text = "8" }, { Key = "high", Text = "12" },
 	}, function(k) State.alturaCombate = ({ low = 5, mid = 8, high = 12 })[k] end)
-	addHeader(setPage, "COMBATE")
 	addToggle(setPage, "Usar habilidades Z/X/C/V",
 		"Apagado por defecto: el farm golpea por remoto, como el juego.",
 		function(v) State.skills = v end)
@@ -3299,4 +3328,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v9.8 cargado")
+status("KAB HUB v9.9 cargado")
