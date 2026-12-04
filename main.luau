@@ -1,4 +1,4 @@
---// KAB HUB v8.8 · Blox Fruits · archivo único
+--// KAB HUB v8.9 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -661,19 +661,19 @@ local function actualizarFrutas()
 end
 
 --// ---------- bayas: registro ----------
-local Bayas = { modelos = {}, at = 0, ultimoProfundo = 0, profundoActivo = false }
+local Bayas = { modelos = {}, at = 0, ultimoProfundo = 0, profundoActivo = false, n = 0 }
 local bayaHecha = setmetatable({}, { __mode = "k" })
 
--- busca "baya"/"berry" en el nombre O en hasta 3 carpetas padre
+-- busca "baya"/"berr" en el nombre O en hasta 3 carpetas padre
 local function esNombreBaya(o)
 	if not o then return false end
 	local n = string.lower(tostring(o.Name))
-	if string.find(n, "baya", 1, true) or string.find(n, "berry", 1, true) then return true end
+	if string.find(n, "baya", 1, true) or string.find(n, "berr", 1, true) then return true end
 	local p = o.Parent
 	local vueltas = 0
 	while p and p ~= WS and vueltas < 3 do
 		local pn = string.lower(tostring(p.Name))
-		if string.find(pn, "baya", 1, true) or string.find(pn, "berry", 1, true) then
+		if string.find(pn, "baya", 1, true) or string.find(pn, "berr", 1, true) then
 			return true
 		end
 		p = p.Parent
@@ -697,6 +697,7 @@ local function registrarBaya(o)
 	Bayas.modelos[o] = { model = o, part = part, pos = part.Position,
 		prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
 		click = o:FindFirstChildWhichIsA("ClickDetector", true) }
+	Bayas.n = Bayas.n + 1
 end
 
 local function escanearBayas()
@@ -733,6 +734,7 @@ local function mejorBaya(hrp)
 	for model, e in pairs(Bayas.modelos) do
 		if not model.Parent then
 			Bayas.modelos[model] = nil
+			Bayas.n = math.max(0, Bayas.n - 1)
 		elseif not bayaHecha[model] then
 			e.pos = e.part.Position
 			local d = (e.pos - hrp.Position).Magnitude
@@ -1860,7 +1862,7 @@ local function bayaTick()
 			local a = math.random() * math.pi * 2
 			local destino = hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(800, 2000)
 			goTo(Vector3.new(destino.X, math.max(destino.Y, 150), destino.Z))
-			status(string.format("Peinando el mar · %d bayas registradas", #Bayas.modelos))
+			status(string.format("Peinando el mar · %d bayas registradas", Bayas.n))
 			return
 		end
 	end
@@ -2284,7 +2286,7 @@ local function tick()
 		diagLabel.Text = string.format(
 			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nBayas: %d\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
-			#Bayas.modelos, State.seguro and "SI" or "no",
+			Bayas.n, State.seguro and "SI" or "no",
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
 			(mob ~= "" and mob or "-"),
@@ -2391,7 +2393,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.8", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.9", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2862,4 +2864,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.8 cargado")
+status("KAB HUB v8.9 cargado")
