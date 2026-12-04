@@ -1,4 +1,4 @@
---// KAB HUB v8.9 · Blox Fruits · archivo único
+--// KAB HUB v9.0 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -248,6 +248,12 @@ RunService.RenderStepped:Connect(function(dt)
 	local modoVuelo = (State.mode == "chests" or State.mode == "frutas" or State.mode == "bayas")
 
 	if modoVuelo then
+		-- rescate si el personaje queda debajo del mapa
+		if hrp.Position.Y < -5 then
+			hrp.CFrame = CFrame.new(Vector3.new(hrp.Position.X, 60, hrp.Position.Z))
+			Fly.pos = hrp.Position
+			Fly.vel = Vector3.zero
+		end
 		if hum and not hum.PlatformStand then hum.PlatformStand = true end
 		if not Fly.bv or not Fly.bv.Parent then crearHover(hrp) end
 		local delta = t - hrp.Position
@@ -682,6 +688,15 @@ local function esNombreBaya(o)
 	return false
 end
 
+-- una baya real: encima del mapa y con prompt/click para recogerla
+local function bayaReal(o, part)
+	if not part then return false end
+	if part.Position.Y < -200 then return false end
+	if o:FindFirstChildWhichIsA("ProximityPrompt", true) then return true end
+	if o:FindFirstChildWhichIsA("ClickDetector", true) then return true end
+	return false
+end
+
 local function registrarBaya(o)
 	if not o or not o.Parent or Bayas.modelos[o] then return end
 	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
@@ -694,6 +709,7 @@ local function registrarBaya(o)
 	if o:IsA("BasePart") and o.Parent and o.Parent:IsA("Model") and esNombreBaya(o.Parent) then
 		return
 	end
+	if not bayaReal(o, part) then return end
 	Bayas.modelos[o] = { model = o, part = part, pos = part.Position,
 		prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
 		click = o:FindFirstChildWhichIsA("ClickDetector", true) }
@@ -737,9 +753,11 @@ local function mejorBaya(hrp)
 			Bayas.n = math.max(0, Bayas.n - 1)
 		elseif not bayaHecha[model] then
 			e.pos = e.part.Position
-			local d = (e.pos - hrp.Position).Magnitude
-			if d < mejorD then
-				mejor, mejorD = e, d
+			if e.pos.Y > -200 then
+				local d = (e.pos - hrp.Position).Magnitude
+				if d < mejorD then
+					mejor, mejorD = e, d
+				end
 			end
 		end
 	end
@@ -1769,7 +1787,7 @@ local function frutaTick()
 end
 
 --// ---------- bayas: tick ----------
-local Baya = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge }
+local Baya = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge, patrulla = nil, patrullaAt = 0 }
 
 local function recogerBaya(e)
 	local c, hrp = getChar()
@@ -1822,7 +1840,7 @@ local function bayaTick()
 		pcall(escanearBayas)
 	end
 
-	if ahora - Bayas.ultimoProfundo > 25 and not Bayas.profundoActivo then
+	if ahora - Bayas.ultimoProfundo > 15 and not Bayas.profundoActivo then
 		Bayas.ultimoProfundo = ahora
 		Bayas.profundoActivo = true
 		task.spawn(function()
@@ -1858,11 +1876,16 @@ local function bayaTick()
 			Baya.intentos = 0
 			Baya.mejorD = math.huge
 			Baya.lock = ahora
+			Baya.patrulla = nil
 		else
-			local a = math.random() * math.pi * 2
-			local destino = hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(800, 2000)
-			goTo(Vector3.new(destino.X, math.max(destino.Y, 150), destino.Z))
-			status(string.format("Peinando el mar · %d bayas registradas", Bayas.n))
+			if not Baya.patrulla
+				or ahora - Baya.patrullaAt > 18
+				or (hrp.Position - Baya.patrulla).Magnitude < 60 then
+				Baya.patrulla = elegirPatrulla(hrp)
+				Baya.patrullaAt = ahora
+			end
+			goTo(Baya.patrulla)
+			status(string.format("Peinando islas · %d bayas registradas", Bayas.n))
 			return
 		end
 	end
@@ -2393,7 +2416,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.9", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.0", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2744,7 +2767,7 @@ local function construirUI()
 
 	addHeader(farmPage, "AUTO BAYAS")
 	addToggle(farmPage, "Auto bayas",
-		"Recorre el mar recogiendo todas las bayas que encuentre.",
+		"Recorre las islas recogiendo todas las bayas que encuentre.",
 		function(v)
 			if v then
 				State.mode = "bayas"
@@ -2752,6 +2775,7 @@ local function construirUI()
 				Baya.objetivo = nil
 				Baya.intentos = 0
 				Baya.lock = 0
+				Baya.patrulla = nil
 				Bayas.ultimoProfundo = 0
 				escanearBayas()
 				if State.autoMin then setMinimized(true) end
@@ -2864,4 +2888,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.9 cargado")
+status("KAB HUB v9.0 cargado")
