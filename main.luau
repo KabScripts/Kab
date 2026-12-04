@@ -1,4 +1,4 @@
---// KAB HUB v8.4 · Blox Fruits · archivo único
+--// KAB HUB v8.5 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -860,7 +860,7 @@ local function farmTick()
 	end
 
 	if not Farm.enemy then
-		Farm.enemy = buscarEnemigo(spawn.pos, 300, Farm.filtro)
+		Farm.enemy = buscarEnemigo(spawn.pos, 350, Farm.filtro)
 		if not Farm.enemy and Farm.filtro ~= "" then
 			Farm.enemy = buscarEnemigo(spawn.pos, 6000, Farm.filtro)
 		end
@@ -878,7 +878,7 @@ local function farmTick()
 	end
 
 	local dSpawn = (spawn.pos - hrp.Position).Magnitude
-	if dSpawn < 120 then
+	if dSpawn < 130 then
 		if not Farm.arrived then Farm.arrived = os.clock() end
 		if os.clock() - Farm.arrived > 12 then
 			Farm.arrived = nil
@@ -894,7 +894,7 @@ local function farmTick()
 	end
 end
 
---// ---------- NPC (rápido: solo modelos con Humanoid) ----------
+--// ---------- NPC ----------
 local NPCs = { lista = {}, at = 0 }
 
 local function puntajeNombreNPC(nombre)
@@ -931,13 +931,14 @@ local function refrescarNPCs()
 	NPCs.at = os.clock()
 end
 
+-- CLAVE: solo devuelve NPC si está dentro del radio
 local function npcCerca(pos, radio)
 	if os.clock() - NPCs.at > 5 then refrescarNPCs() end
-	local mejor, mejorD = nil, radio or 900
+	local mejor, mejorD = nil, radio or 800
 	for _, q in ipairs(NPCs.lista) do
 		if q.model.Parent then
 			local d = (q.pos - pos).Magnitude
-			if d < mejorD then
+			if d <= mejorD then
 				mejor, mejorD = q, d
 			end
 		end
@@ -1042,7 +1043,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v84" then return true end
+		if p.Name == "KAB_v85" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1110,6 +1111,7 @@ end
 local function qElegir()
 	local nivel = playerLevel()
 
+	-- 1) misión ya activa: farmear ese mob
 	local x, y, vis, txt, mob = leerTracker(true)
 	if vis and mob ~= "" then
 		local p = posDeMob(mob)
@@ -1132,27 +1134,19 @@ local function qElegir()
 		end
 	end
 
-	local zona = zonaDeNivel(nivel)
-	local spawnT = mejorSpawnNivel(nivel)
-
-	local usarZona = zona
-	if spawnT and (not zona or spawnT.level > (zona.level or 0) + 100) then
-		usarZona = nil
+	-- 2) isla por nivel (spawns con nivel y posición)
+	local sp = mejorSpawnNivel(nivel)
+	if not sp then
+		local zona = zonaDeNivel(nivel)
+		if zona then
+			sp = { name = zona.name, nameN = zona.nameN, level = zona.level,
+				pos = zona.pos, boss = false, key = "ZONA|" .. zona.nameN }
+		end
 	end
+	if not sp then return false end
 
-	local punto = nil
-	if usarZona then
-		punto = usarZona.pos
-		QF.spawn = { name = usarZona.name, nameN = usarZona.nameN, level = usarZona.level,
-			pos = usarZona.pos, boss = false, key = "ZONA|" .. usarZona.nameN }
-	elseif spawnT then
-		punto = spawnT.pos
-		QF.spawn = spawnT
-	end
-
-	if not punto then return false end
-
-	Farm.spawn = QF.spawn
+	QF.spawn = sp
+	Farm.spawn = sp
 	Farm.enemy = nil
 	Farm.arrived = nil
 	reiniciarBajas()
@@ -1160,14 +1154,13 @@ local function qElegir()
 	QF.aceptada = false
 	QF.mobFiltro = ""
 	QF.intentos = 0
-	QF.t = 0
+	QF.t = os.clock()
 	QF.prevX = 0
 	QF.sinAvance = os.clock()
 	QF.sinMob = os.clock()
-	local q = npcCerca(punto, 2500)
-	QF.npc = q
-	QF.npcPos = q and q.pos or nil
-	QF.fase = QF.npcPos and "irnpc" or "matar"
+	QF.npc = nil
+	QF.npcPos = nil
+	QF.fase = "viajar"
 	return true
 end
 
@@ -1178,13 +1171,47 @@ local function questTick()
 	local ahora = os.clock()
 
 	if QF.fase == "elegir" then
-		if not qElegir() then status("Sin mobs de tu nivel a la vista") end
+		if not qElegir() then status("Sin islas de tu nivel · revisa Diagnóstico") end
+		return
+	end
+
+	if QF.fase == "viajar" then
+		local d = (QF.spawn.pos - hrp.Position).Magnitude
+		if d > 160 then
+			goToGround(QF.spawn.pos)
+			status(string.format("Viajando a %s [%d] · %d m",
+				QF.spawn.name, QF.spawn.level or 0, math.floor(d)))
+			return
+		end
+		QF.fase = "buscarNPC"
+		QF.t = ahora
+		return
+	end
+
+	if QF.fase == "buscarNPC" then
+		local q, dq = npcCerca(QF.spawn.pos, 800)
+		if q then
+			QF.npc = q
+			QF.npcPos = q.pos
+			QF.fase = "irnpc"
+			status(string.format("NPC encontrado: %s · %d m", q.model.Name, math.floor(dq)))
+			return
+		end
+		if ahora - QF.t > 15 then
+			QF.fase = "matar"
+			Farm.filtro = ""
+			Farm.contar = true
+			status("Sin NPC en esta isla · farmeando la zona")
+		else
+			status(string.format("Buscando dador en la isla · %d m", math.floor((QF.spawn.pos - hrp.Position).Magnitude)))
+		end
 		return
 	end
 
 	if QF.fase == "irnpc" then
 		if not QF.npcPos then
-			QF.fase = "matar"
+			QF.fase = "buscarNPC"
+			QF.t = ahora
 			return
 		end
 		local d = (QF.npcPos - hrp.Position).Magnitude
@@ -2020,7 +2047,7 @@ local function tick()
 		local sig = zonaSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nFase: %s\nFarm: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
@@ -2101,7 +2128,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v84", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v85", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2128,7 +2155,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.4", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.5", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2405,7 +2432,7 @@ local function construirUI()
 	end
 	addHeader(farmPage, "FARMEO")
 	addToggle(farmPage, "Farmeo automático",
-		"Mobs de tu nivel, misión del dador y ciclo completo.",
+		"Isla de tu nivel → NPC → misión → matar → volver.",
 		function(v)
 			if v then
 				State.mode = "farm"
@@ -2575,4 +2602,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.4 cargado")
+status("KAB HUB v8.5 cargado")
