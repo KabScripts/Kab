@@ -1,4 +1,4 @@
---// KAB HUB v9.0 · Blox Fruits · archivo único
+--// KAB HUB v9.1 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -248,7 +248,6 @@ RunService.RenderStepped:Connect(function(dt)
 	local modoVuelo = (State.mode == "chests" or State.mode == "frutas" or State.mode == "bayas")
 
 	if modoVuelo then
-		-- rescate si el personaje queda debajo del mapa
 		if hrp.Position.Y < -5 then
 			hrp.CFrame = CFrame.new(Vector3.new(hrp.Position.X, 60, hrp.Position.Z))
 			Fly.pos = hrp.Position
@@ -667,7 +666,7 @@ local function actualizarFrutas()
 end
 
 --// ---------- bayas: registro ----------
-local Bayas = { modelos = {}, at = 0, ultimoProfundo = 0, profundoActivo = false, n = 0 }
+local Bayas = { modelos = {}, at = 0, ultimoProfundo = 0, profundoActivo = false, n = 0, crudas = 0 }
 local bayaHecha = setmetatable({}, { __mode = "k" })
 
 -- busca "baya"/"berr" en el nombre O en hasta 3 carpetas padre
@@ -688,61 +687,103 @@ local function esNombreBaya(o)
 	return false
 end
 
--- una baya real: encima del mapa y con prompt/click para recogerla
-local function bayaReal(o, part)
-	if not part then return false end
-	if part.Position.Y < -200 then return false end
+local function esContenedorBaya(nombre)
+	local n = string.lower(tostring(nombre))
+	return n == "berries" or n == "berry" or n == "bayas" or n == "baya"
+end
+
+-- el prompt puede estar en el objeto, dentro, o en el padre inmediato
+local function tienePrompt(o)
+	if not o then return false end
 	if o:FindFirstChildWhichIsA("ProximityPrompt", true) then return true end
 	if o:FindFirstChildWhichIsA("ClickDetector", true) then return true end
+	local p = o.Parent
+	local v = 0
+	while p and p ~= WS and v < 2 do
+		if p:FindFirstChildWhichIsA("ProximityPrompt", false) then return true end
+		if p:FindFirstChildWhichIsA("ClickDetector", false) then return true end
+		p = p.Parent
+		v = v + 1
+	end
 	return false
 end
 
-local function registrarBaya(o)
+local function bayaReal(o, part, forzar)
+	if not part then return false end
+	if part.Position.Y < -200 then return false end
+	if forzar then return true end
+	return tienePrompt(o)
+end
+
+local function registrarBaya(o, forzar)
 	if not o or not o.Parent or Bayas.modelos[o] then return end
-	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
+	if not (o:IsA("Model") or o:IsA("BasePart") or o:IsA("Tool")) then return end
 	if o:IsDescendantOf(LP) then return end
 	if o:FindFirstChildOfClass("Humanoid") then return end
-	if not esNombreBaya(o) then return end
+	if not forzar and not esNombreBaya(o) then return end
 	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
 	if not part then return end
-	-- evitar registrar la parte si su modelo padre ya es baya
-	if o:IsA("BasePart") and o.Parent and o.Parent:IsA("Model") and esNombreBaya(o.Parent) then
+	-- si es una parte dentro de un modelo baya, el modelo ya se registra
+	if o:IsA("BasePart") and o.Parent and o.Parent:IsA("Model")
+		and (forzar or esNombreBaya(o.Parent)) then
 		return
 	end
-	if not bayaReal(o, part) then return end
+	if not bayaReal(o, part, forzar) then return end
 	Bayas.modelos[o] = { model = o, part = part, pos = part.Position,
 		prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
 		click = o:FindFirstChildWhichIsA("ClickDetector", true) }
 	Bayas.n = Bayas.n + 1
 end
 
+local function registrarContenedorBaya(c)
+	if not c then return end
+	for _, o in ipairs(c:GetDescendants()) do
+		if o:IsA("Model") or o:IsA("Tool") or o:IsA("BasePart") then
+			registrarBaya(o, true)
+		end
+	end
+end
+
 local function escanearBayas()
 	for _, n in ipairs({ "Bayas", "Berries", "BayaModels", "Baya" }) do
 		local f = WS:FindFirstChild(n)
 		if f then
+			registrarContenedorBaya(f)
 			for _, o in ipairs(f:GetChildren()) do registrarBaya(o) end
 		end
 	end
-	for _, o in ipairs(WS:GetChildren()) do registrarBaya(o) end
+	for _, o in ipairs(WS:GetChildren()) do
+		if esContenedorBaya(o.Name) then registrarContenedorBaya(o) end
+		registrarBaya(o)
+	end
 	Bayas.at = os.clock()
 end
 
 local function escanearBayasProfundo()
-	local cola, cuenta = { WS }, 0
+	local cola, cuenta, crudas = { WS }, 0, 0
 	while #cola > 0 do
 		local nodo = table.remove(cola)
 		for _, o in ipairs(nodo:GetChildren()) do
 			cuenta = cuenta + 1
-			if cuenta % 2000 == 0 then
+			if cuenta % 1500 == 0 then
 				task.wait()
 				if not running then return end
 			end
-			if o:IsA("Model") or o:IsA("BasePart") then
+			local esCont = esContenedorBaya(o.Name)
+			if esCont or esNombreBaya(o) then
+				crudas = crudas + 1
+			end
+			if esCont then
+				registrarContenedorBaya(o)
+			end
+			if o:IsA("Model") or o:IsA("BasePart") or o:IsA("Tool") then
 				registrarBaya(o)
 			end
-			if o:IsA("Folder") or o:IsA("Model") then table.insert(cola, o) end
+			-- baja a CUALQUIER contenedor, no solo Folder/Model
+			if not o:IsA("BasePart") then table.insert(cola, o) end
 		end
 	end
+	Bayas.crudas = crudas
 end
 
 local function mejorBaya(hrp)
@@ -1840,7 +1881,7 @@ local function bayaTick()
 		pcall(escanearBayas)
 	end
 
-	if ahora - Bayas.ultimoProfundo > 15 and not Bayas.profundoActivo then
+	if ahora - Bayas.ultimoProfundo > 8 and not Bayas.profundoActivo then
 		Bayas.ultimoProfundo = ahora
 		Bayas.profundoActivo = true
 		task.spawn(function()
@@ -2307,9 +2348,9 @@ local function tick()
 		local sig = zonaSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nBayas: %d\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nBayas: %d (crudas %d)\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
-			Bayas.n, State.seguro and "SI" or "no",
+			Bayas.n, Bayas.crudas, State.seguro and "SI" or "no",
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
 			(mob ~= "" and mob or "-"),
@@ -2416,7 +2457,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v9.0", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.1", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2888,4 +2929,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v9.0 cargado")
+status("KAB HUB v9.1 cargado")
