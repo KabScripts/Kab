@@ -1,4 +1,4 @@
---// KAB HUB v9.5 · Blox Fruits · archivo único
+--// KAB HUB v9.8 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -15,8 +15,8 @@ local PG = LP:WaitForChild("PlayerGui")
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
 
-local RAID_ALTURA = 31
-local RAID_ALTURA_COMBATE = 25
+local RAID_ALTURA = 26
+local RAID_ALTURA_COMBATE = 16
 
 local COL = {
 	bg = Color3.fromRGB(12, 16, 26), card = Color3.fromRGB(22, 29, 45),
@@ -51,6 +51,265 @@ local setMinimized = function(v)
 	minBtn.Text = minimized and "+" or "-"
 	if clampPanel then clampPanel(mainW, minimized and 42 or mainH) end
 end
+
+--// ---------- pantalla de carga ----------
+local loadGui, loadFill, loadTxt
+
+local function crearCarga()
+	loadGui = Instance.new("ScreenGui")
+	loadGui.Name = "KAB_Load"
+	loadGui.ResetOnSpawn = false
+	loadGui.IgnoreGuiInset = true
+	loadGui.DisplayOrder = 1000000
+	loadGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	loadGui.Parent = PG
+
+	local ANCHO, ALTO = 380, 172
+
+	-- halo led giratorio alrededor del panel
+	local halo = Instance.new("Frame")
+	halo.Size = UDim2.fromOffset(ANCHO + 20, ALTO + 20)
+	halo.AnchorPoint = Vector2.new(0.5, 0.5)
+	halo.Position = UDim2.fromScale(0.5, 0.5)
+	halo.BackgroundColor3 = Color3.fromRGB(0, 225, 255)
+	halo.BackgroundTransparency = 0.3
+	halo.BorderSizePixel = 0
+	halo.ZIndex = 1
+	halo.Parent = loadGui
+
+	local hc = Instance.new("UICorner")
+	hc.CornerRadius = UDim.new(0, 22)
+	hc.Parent = halo
+
+	local hg = Instance.new("UIGradient")
+	hg.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 225, 255)),
+		ColorSequenceKeypoint.new(0.35, Color3.fromRGB(120, 90, 255)),
+		ColorSequenceKeypoint.new(0.7, Color3.fromRGB(0, 255, 190)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 225, 255)),
+	})
+	hg.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(0.5, 0.75),
+		NumberSequenceKeypoint.new(1, 0.15),
+	})
+	hg.Parent = halo
+
+	task.spawn(function()
+		local rot = 0
+		while loadGui and loadGui.Parent and halo.Parent do
+			rot = (rot + 5) % 360
+			hg.Rotation = rot
+			task.wait(0.035)
+		end
+	end)
+
+	-- panel
+	local marco = Instance.new("Frame")
+	marco.Size = UDim2.fromOffset(ANCHO, ALTO)
+	marco.AnchorPoint = Vector2.new(0.5, 0.5)
+	marco.Position = UDim2.fromScale(0.5, 0.5)
+	marco.BackgroundColor3 = Color3.fromRGB(9, 12, 20)
+	marco.BorderSizePixel = 0
+	marco.ZIndex = 3
+	marco.Parent = loadGui
+
+	local c1 = Instance.new("UICorner")
+	c1.CornerRadius = UDim.new(0, 16)
+	c1.Parent = marco
+
+	local borde = Instance.new("UIStroke")
+	borde.Color = COL.accent
+	borde.Thickness = 2
+	borde.Transparency = 0.1
+	borde.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	borde.Parent = marco
+
+	TweenService:Create(borde,
+		TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Transparency = 0.7 }):Play()
+
+	-- titulo con degradado led
+	local titulo = Instance.new("TextLabel")
+	titulo.Size = UDim2.new(1, -40, 0, 44)
+	titulo.Position = UDim2.fromOffset(20, 16)
+	titulo.BackgroundTransparency = 1
+	titulo.Text = "KAB HUB DOMINA"
+	titulo.TextColor3 = Color3.fromRGB(245, 250, 255)
+	titulo.Font = Enum.Font.GothamBlack
+	titulo.TextSize = 26
+	titulo.TextXAlignment = Enum.TextXAlignment.Center
+	titulo.ZIndex = 4
+	titulo.Parent = marco
+
+	local tg = Instance.new("UIStroke")
+	tg.Color = COL.accent
+	tg.Thickness = 1.6
+	tg.Transparency = 0.25
+	tg.Parent = titulo
+
+	TweenService:Create(tg,
+		TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Transparency = 0.75 }):Play()
+
+	local tcol = Instance.new("UIGradient")
+	tcol.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 225, 255)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 225, 255)),
+	})
+	tcol.Parent = titulo
+
+	task.spawn(function()
+		while loadGui and loadGui.Parent and titulo.Parent do
+			tcol.Offset = Vector2.new(-1.2, 0)
+			TweenService:Create(tcol, TweenInfo.new(1.2, Enum.EasingStyle.Linear),
+				{ Offset = Vector2.new(1.2, 0) }):Play()
+			task.wait(1.35)
+		end
+	end)
+
+	-- subtitulo / porcentaje
+	loadTxt = Instance.new("TextLabel")
+	loadTxt.Size = UDim2.new(1, -40, 0, 18)
+	loadTxt.Position = UDim2.fromOffset(20, 62)
+	loadTxt.BackgroundTransparency = 1
+	loadTxt.Text = "Preparando el script..."
+	loadTxt.TextColor3 = COL.dim
+	loadTxt.Font = Enum.Font.Gotham
+	loadTxt.TextSize = 12
+	loadTxt.TextXAlignment = Enum.TextXAlignment.Center
+	loadTxt.ZIndex = 4
+	loadTxt.Parent = marco
+
+	-- barra
+	local fondo = Instance.new("Frame")
+	fondo.Size = UDim2.new(1, -60, 0, 14)
+	fondo.Position = UDim2.fromOffset(30, 96)
+	fondo.BackgroundColor3 = Color3.fromRGB(18, 24, 36)
+	fondo.BorderSizePixel = 0
+	fondo.ClipsDescendants = true
+	fondo.ZIndex = 4
+	fondo.Parent = marco
+
+	local c2 = Instance.new("UICorner")
+	c2.CornerRadius = UDim.new(1, 0)
+	c2.Parent = fondo
+
+	local bordeFondo = Instance.new("UIStroke")
+	bordeFondo.Color = Color3.fromRGB(55, 75, 105)
+	bordeFondo.Thickness = 1
+	bordeFondo.Transparency = 0.35
+	bordeFondo.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bordeFondo.Parent = fondo
+
+	loadFill = Instance.new("Frame")
+	loadFill.Size = UDim2.new(0, 0, 1, 0)
+	loadFill.BackgroundColor3 = COL.accent
+	loadFill.BorderSizePixel = 0
+	loadFill.ClipsDescendants = true
+	loadFill.ZIndex = 5
+	loadFill.Parent = fondo
+
+	local c3 = Instance.new("UICorner")
+	c3.CornerRadius = UDim.new(1, 0)
+	c3.Parent = loadFill
+
+	local fg = Instance.new("UIGradient")
+	fg.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 170, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(160, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 225, 255)),
+	})
+	fg.Parent = loadFill
+
+	local brillo = Instance.new("Frame")
+	brillo.Size = UDim2.new(0, 46, 1, 0)
+	brillo.Position = UDim2.new(0, -46, 0, 0)
+	brillo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	brillo.BackgroundTransparency = 0.5
+	brillo.BorderSizePixel = 0
+	brillo.ZIndex = 6
+	brillo.Parent = loadFill
+
+	local cb = Instance.new("UICorner")
+	cb.CornerRadius = UDim.new(1, 0)
+	cb.Parent = brillo
+
+	task.spawn(function()
+		while loadGui and loadGui.Parent and brillo.Parent do
+			brillo.Position = UDim2.new(0, -46, 0, 0)
+			TweenService:Create(brillo, TweenInfo.new(0.7, Enum.EasingStyle.Linear),
+				{ Position = UDim2.new(1, 8, 0, 0) }):Play()
+			task.wait(0.85)
+		end
+	end)
+
+	-- fila de leds persiguiendose
+	local filaLed = Instance.new("Frame")
+	filaLed.Size = UDim2.new(1, -60, 0, 8)
+	filaLed.Position = UDim2.fromOffset(30, 132)
+	filaLed.BackgroundTransparency = 1
+	filaLed.ZIndex = 4
+	filaLed.Parent = marco
+
+	local lay = Instance.new("UIListLayout")
+	lay.FillDirection = Enum.FillDirection.Horizontal
+	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	lay.Padding = UDim.new(0, 7)
+	lay.Parent = filaLed
+
+	local leds = {}
+	for i = 1, 12 do
+		local d = Instance.new("Frame")
+		d.Size = UDim2.fromOffset(7, 7)
+		d.BackgroundColor3 = COL.accent
+		d.BackgroundTransparency = 0.8
+		d.BorderSizePixel = 0
+		d.ZIndex = 5
+		d.Parent = filaLed
+
+		local dc = Instance.new("UICorner")
+		dc.CornerRadius = UDim.new(1, 0)
+		dc.Parent = d
+
+		leds[i] = d
+	end
+
+	task.spawn(function()
+		local idx = 1
+		while loadGui and loadGui.Parent do
+			for i, d in ipairs(leds) do
+				if d.Parent then
+					d.BackgroundTransparency = (i == idx) and 0 or 0.82
+				end
+			end
+			idx = idx % #leds + 1
+			task.wait(0.07)
+		end
+	end)
+end
+
+local function correrCarga()
+	if not loadGui or not loadGui.Parent then return end
+	task.wait(0.15)
+	local pasos = 26
+	for i = 1, pasos do
+		if not loadGui or not loadGui.Parent then return end
+		loadFill.Size = UDim2.new(i / pasos, 0, 1, 0)
+		if loadTxt then
+			loadTxt.Text = string.format("Cargando... %d%%", math.floor(i / pasos * 100))
+		end
+		task.wait(0.055)
+	end
+	if loadTxt then loadTxt.Text = "Listo" end
+	task.wait(0.18)
+	if loadGui and loadGui.Parent then loadGui:Destroy() end
+	loadGui = nil
+end
+
+pcall(crearCarga)
 
 --// ---------- utilidades ----------
 local function getChar()
@@ -1735,7 +1994,6 @@ local function posDeInstancia(o)
 	return nil
 end
 
--- busca el núcleo de la raid dentro de la fábrica
 local function buscarNucleo(cont)
 	if not cont then return nil end
 	local mejor, mejorPt = nil, 0
@@ -1811,7 +2069,6 @@ local function esNPCDeRaid(o)
 	return false
 end
 
--- enemigo real por radio, sin NPCs y exigiendo que sea jefe de raid
 local function enemigoEnRadio(pos, radio, contenedor)
 	local mejor, mejorD = nil, radio
 	local params = OverlapParams.new()
@@ -1921,6 +2178,138 @@ local function raidTick()
 	else
 		status("Sobre el núcleo · esperando al jefe")
 	end
+end
+
+--// ---------- eventos marinos ----------
+local Eventos = { objetivo = nil, buscarAt = 0, golpeAt = 0, nombre = "-",
+	patrulla = nil, patrullaAt = 0 }
+
+local EVENTOS_PISTAS = {
+	"leviathan", "leviatán", "leviatan",
+	"shark", "tiburon", "tiburón",
+	"terror",
+	"seabeast", "sea beast", "seamonster", "sea monster",
+	"monster", "monstruo", "kraken",
+	"rumbling", "waterspout", "whirlpool",
+}
+
+local function esNombreEvento(n)
+	local s = string.lower(tostring(n))
+	for _, w in ipairs(EVENTOS_PISTAS) do
+		if string.find(s, w, 1, true) then return true end
+	end
+	return false
+end
+
+local function parteDeEvento(m)
+	if not m then return nil end
+	if m:IsA("BasePart") then return m end
+	local hum = m:FindFirstChildOfClass("Humanoid")
+	if hum and hum.RootPart then return hum.RootPart end
+	if m.PrimaryPart then return m.PrimaryPart end
+	return m:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function buscarEventoMarino(hrp)
+	local mejor, mejorD = nil, math.huge
+
+	local function probar(m)
+		if not m or not m.Parent then return end
+		if not (m:IsA("Model") or m:IsA("BasePart")) then return end
+		if not esNombreEvento(m.Name) then return end
+		if m:IsDescendantOf(LP) then return end
+		if Players:GetPlayerFromCharacter(m) then return end
+		if esCarpetaNPC(m.Name) then return end
+		local part = parteDeEvento(m)
+		if not part or part.Position.Y < -100 then return end
+		local d = (part.Position - hrp.Position).Magnitude
+		if d < mejorD then
+			local hum = m:FindFirstChildOfClass("Humanoid")
+			mejor = { model = m, part = part, hum = hum, name = m.Name,
+				hp = hum and hum.Health or nil }
+			mejorD = d
+		end
+	end
+
+	for _, e in ipairs(Scan.enemies) do
+		if e.hrp.Parent and e.hum.Health > 0 and esNombreEvento(e.name) then
+			local d = (e.hrp.Position - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor = { model = e.model, part = e.hrp, hum = e.hum, name = e.name,
+					hp = e.hum.Health }
+				mejorD = d
+			end
+		end
+	end
+
+	local contenedores = { WS }
+	for _, n in ipairs({ "Enemies", "Enemigos", "Map", "_WorldOrigin", "SeaEvents", "Events", "Eventos" }) do
+		local f = WS:FindFirstChild(n)
+		if f then table.insert(contenedores, f) end
+	end
+	for _, cont in ipairs(contenedores) do
+		for _, m in ipairs(cont:GetChildren()) do probar(m) end
+	end
+
+	return mejor, mejorD
+end
+
+local function eventoTick()
+	local _, hrp = getChar()
+	if not hrp then return end
+	if not Fly.on then startFly() end
+	ensureWeapon()
+	local ahora = os.clock()
+
+	if ahora - Eventos.buscarAt > 1 then
+		Eventos.buscarAt = ahora
+		local e = buscarEventoMarino(hrp)
+		Eventos.objetivo = e
+		Eventos.nombre = e and e.name or "-"
+	end
+
+	local e = Eventos.objetivo
+	if not e or not e.model.Parent or (e.hum and e.hum.Health <= 0) then
+		Eventos.objetivo = nil
+		Combat.enRango = false
+		if not Eventos.patrulla
+			or ahora - Eventos.patrullaAt > 15
+			or (hrp.Position - Eventos.patrulla).Magnitude < 80 then
+			local a = math.random() * math.pi * 2
+			Eventos.patrulla = hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(700, 1600)
+			Eventos.patrullaAt = ahora
+		end
+		goTo(Vector3.new(Eventos.patrulla.X, math.max(Eventos.patrulla.Y, 60), Eventos.patrulla.Z))
+		status("Eventos marinos · peinando el océano")
+		return
+	end
+
+	local pos = e.part.Position
+	local altura = e.hum and RAID_ALTURA_COMBATE or 20
+	local punto = Vector3.new(pos.X, pos.Y + altura, pos.Z)
+	local d3 = (punto - hrp.Position).Magnitude
+
+	if d3 > 14 then
+		Combat.enRango = false
+		if d3 > 150 then
+			goTo(Vector3.new(pos.X, pos.Y + State.altura, pos.Z))
+		else
+			goTo(punto)
+		end
+	else
+		goTo(punto)
+		Combat.enRango = (e.hum ~= nil)
+	end
+
+	if not e.hum and ahora - Eventos.golpeAt > 0.15 then
+		Eventos.golpeAt = ahora
+		if (pos - hrp.Position).Magnitude <= 45 then
+			golpe(e.part)
+		end
+	end
+
+	status(string.format("EVENTO · %s%s · %d m", e.name,
+		e.hp and (" · HP " .. math.floor(e.hp)) or "", math.floor(d3)))
 end
 
 local function travelTick()
@@ -2180,7 +2569,8 @@ end
 task.spawn(function()
 	while running do
 		task.wait(CONFIG.AtaqueCada)
-		if Combat.enRango and (State.mode == "farm" or State.mode == "boss" or State.mode == "raid") then
+		if Combat.enRango and (State.mode == "farm" or State.mode == "boss"
+			or State.mode == "raid" or State.mode == "eventos") then
 			local _, hrp = getChar()
 			if hrp then
 				atacarZona(hrp.Position, State.seguro and 22 or CONFIG.RadioAtaque,
@@ -2271,6 +2661,8 @@ local function tick()
 		ejecutar("boss", bossTick)
 	elseif State.mode == "raid" then
 		ejecutar("raid", raidTick)
+	elseif State.mode == "eventos" then
+		ejecutar("eventos", eventoTick)
 	elseif State.mode == "frutas" then
 		ejecutar("frutas", frutaTick)
 	elseif State.mode == "chests" then
@@ -2296,9 +2688,9 @@ local function tick()
 		if Raid.nucleo and Raid.nucleo ~= "-" then raidTxt = raidTxt .. " · núcleo " .. Raid.nucleo end
 		if Raid.enemy then raidTxt = raidTxt .. " · " .. Raid.enemy.name end
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nEvento: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
-			raidTxt, State.seguro and "SI" or "no",
+			raidTxt, Eventos.nombre, State.seguro and "SI" or "no",
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
 			(mob ~= "" and mob or "-"),
@@ -2337,6 +2729,7 @@ LP.CharacterAdded:Connect(function()
 	Farm.filtro = ""
 	Farm.contar = false
 	Raid.enemy = nil
+	Eventos.objetivo = nil
 	reiniciarBajas()
 	if State.mode then startFly() end
 end)
@@ -2345,6 +2738,7 @@ getgenv().KAB_Unload = function()
 	running = false
 	pcall(stopFly)
 	pcall(clearESP)
+	if loadGui and loadGui.Parent then loadGui:Destroy() end
 	if gui and gui.Parent then gui:Destroy() end
 	getgenv().KAB_Unload = nil
 end
@@ -2406,7 +2800,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v9.5", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.8", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2779,6 +3173,29 @@ local function construirUI()
 			end
 		end)
 
+	addHeader(farmPage, "AUTO EVENTOS MARINOS")
+	addToggle(farmPage, "Auto eventos marinos",
+		"Busca en el océano al Leviathan, Tiburón y demás eventos y les pega.",
+		function(v)
+			if v then
+				State.mode = "eventos"
+				startFly()
+				Eventos.objetivo = nil
+				Eventos.buscarAt = 0
+				Eventos.nombre = "-"
+				Eventos.patrulla = nil
+				Eventos.patrullaAt = 0
+				refreshEnemies()
+				if State.autoMin then setMinimized(true) end
+				status("Auto eventos marinos activado")
+			else
+				if State.mode == "eventos" then State.mode = nil end
+				Combat.enRango = false
+				Eventos.objetivo = nil
+				status("Auto eventos marinos apagado")
+			end
+		end)
+
 	local chestPage = addTab("Cofres")
 	addHeader(chestPage, "COFRES")
 	addToggle(chestPage, "Auto cofres",
@@ -2877,8 +3294,9 @@ local function construirUI()
 	selectTab("Farmeo")
 end
 
+pcall(correrCarga)
 pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v9.5 cargado")
+status("KAB HUB v9.8 cargado")
