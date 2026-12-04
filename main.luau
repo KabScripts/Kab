@@ -15,8 +15,8 @@ local PG = LP:WaitForChild("PlayerGui")
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
 
-local RAID_ALTURA = 26
-local RAID_ALTURA_COMBATE = 16
+local RAID_ALTURA = 31
+local RAID_ALTURA_COMBATE = 25
 
 local COL = {
 	bg = Color3.fromRGB(12, 16, 26), card = Color3.fromRGB(22, 29, 45),
