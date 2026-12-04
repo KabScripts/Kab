@@ -1,4 +1,4 @@
---// KAB HUB v8.5 · Blox Fruits · archivo único
+--// KAB HUB v8.6 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -180,7 +180,7 @@ local function landHere()
 	if not hrp then return end
 	local pos = hrp.Position
 	local g = groundAt(pos)
-	if g and (pos.Y - g.Y) <= 120 and (pos.Y - g.Y) >= -5 then
+	if g and g.Y > 2 and (pos.Y - g.Y) <= 20 and (pos.Y - g.Y) >= -5 then
 		hrp.CFrame = CFrame.new(g + Vector3.new(0, 4, 0))
 	end
 end
@@ -221,6 +221,7 @@ end
 local function goTo(pos)
 	if not pos then return end
 	if not Fly.on then startFly() end
+	if pos.Y < 10 then pos = Vector3.new(pos.X, 10, pos.Z) end
 	Fly.target = pos
 end
 
@@ -228,7 +229,7 @@ local function goToGround(pos)
 	if not pos then return end
 	local g = groundAt(pos)
 	local baseY = pos.Y
-	if g and math.abs(g.Y - pos.Y) < 120 then baseY = g.Y end
+	if g and g.Y > 2 and math.abs(g.Y - pos.Y) < 120 then baseY = g.Y end
 	goTo(Vector3.new(pos.X, baseY + State.altura, pos.Z))
 end
 
@@ -931,7 +932,6 @@ local function refrescarNPCs()
 	NPCs.at = os.clock()
 end
 
--- CLAVE: solo devuelve NPC si está dentro del radio
 local function npcCerca(pos, radio)
 	if os.clock() - NPCs.at > 5 then refrescarNPCs() end
 	local mejor, mejorD = nil, radio or 800
@@ -1043,7 +1043,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v85" then return true end
+		if p.Name == "KAB_v86" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1111,7 +1111,6 @@ end
 local function qElegir()
 	local nivel = playerLevel()
 
-	-- 1) misión ya activa: farmear ese mob
 	local x, y, vis, txt, mob = leerTracker(true)
 	if vis and mob ~= "" then
 		local p = posDeMob(mob)
@@ -1134,7 +1133,6 @@ local function qElegir()
 		end
 	end
 
-	-- 2) isla por nivel (spawns con nivel y posición)
 	local sp = mejorSpawnNivel(nivel)
 	if not sp then
 		local zona = zonaDeNivel(nivel)
@@ -1203,7 +1201,8 @@ local function questTick()
 			Farm.contar = true
 			status("Sin NPC en esta isla · farmeando la zona")
 		else
-			status(string.format("Buscando dador en la isla · %d m", math.floor((QF.spawn.pos - hrp.Position).Magnitude)))
+			status(string.format("Buscando dador en la isla · %d m",
+				math.floor((QF.spawn.pos - hrp.Position).Magnitude)))
 		end
 		return
 	end
@@ -1426,7 +1425,7 @@ local function elegirPatrulla(hrp)
 		Islas.visitadas[isl.name] = os.clock()
 		local g = groundAt(isl.pos)
 		local y = isl.pos.Y
-		if g then y = g.Y end
+		if g and g.Y > 2 then y = g.Y end
 		return Vector3.new(isl.pos.X, y + 110, isl.pos.Z)
 	end
 	local a = math.random() * math.pi * 2
@@ -2128,7 +2127,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v85", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v86", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2155,7 +2154,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.5", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.6", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2602,4 +2601,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.5 cargado")
+status("KAB HUB v8.6 cargado")
