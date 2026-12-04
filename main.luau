@@ -1,4 +1,4 @@
---// KAB HUB v9.1 · Blox Fruits · archivo único
+--// KAB HUB v9.3 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -245,7 +245,7 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local t = Fly.target
 	if not t then return end
-	local modoVuelo = (State.mode == "chests" or State.mode == "frutas" or State.mode == "bayas")
+	local modoVuelo = (State.mode == "chests" or State.mode == "frutas")
 
 	if modoVuelo then
 		if hrp.Position.Y < -5 then
@@ -663,146 +663,6 @@ local function actualizarFrutas()
 		end)
 	end
 	refrescarListaFrutas()
-end
-
---// ---------- bayas: registro ----------
-local Bayas = { modelos = {}, at = 0, ultimoProfundo = 0, profundoActivo = false, n = 0, crudas = 0 }
-local bayaHecha = setmetatable({}, { __mode = "k" })
-
--- busca "baya"/"berr" en el nombre O en hasta 3 carpetas padre
-local function esNombreBaya(o)
-	if not o then return false end
-	local n = string.lower(tostring(o.Name))
-	if string.find(n, "baya", 1, true) or string.find(n, "berr", 1, true) then return true end
-	local p = o.Parent
-	local vueltas = 0
-	while p and p ~= WS and vueltas < 3 do
-		local pn = string.lower(tostring(p.Name))
-		if string.find(pn, "baya", 1, true) or string.find(pn, "berr", 1, true) then
-			return true
-		end
-		p = p.Parent
-		vueltas = vueltas + 1
-	end
-	return false
-end
-
-local function esContenedorBaya(nombre)
-	local n = string.lower(tostring(nombre))
-	return n == "berries" or n == "berry" or n == "bayas" or n == "baya"
-end
-
--- el prompt puede estar en el objeto, dentro, o en el padre inmediato
-local function tienePrompt(o)
-	if not o then return false end
-	if o:FindFirstChildWhichIsA("ProximityPrompt", true) then return true end
-	if o:FindFirstChildWhichIsA("ClickDetector", true) then return true end
-	local p = o.Parent
-	local v = 0
-	while p and p ~= WS and v < 2 do
-		if p:FindFirstChildWhichIsA("ProximityPrompt", false) then return true end
-		if p:FindFirstChildWhichIsA("ClickDetector", false) then return true end
-		p = p.Parent
-		v = v + 1
-	end
-	return false
-end
-
-local function bayaReal(o, part, forzar)
-	if not part then return false end
-	if part.Position.Y < -200 then return false end
-	if forzar then return true end
-	return tienePrompt(o)
-end
-
-local function registrarBaya(o, forzar)
-	if not o or not o.Parent or Bayas.modelos[o] then return end
-	if not (o:IsA("Model") or o:IsA("BasePart") or o:IsA("Tool")) then return end
-	if o:IsDescendantOf(LP) then return end
-	if o:FindFirstChildOfClass("Humanoid") then return end
-	if not forzar and not esNombreBaya(o) then return end
-	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
-	if not part then return end
-	-- si es una parte dentro de un modelo baya, el modelo ya se registra
-	if o:IsA("BasePart") and o.Parent and o.Parent:IsA("Model")
-		and (forzar or esNombreBaya(o.Parent)) then
-		return
-	end
-	if not bayaReal(o, part, forzar) then return end
-	Bayas.modelos[o] = { model = o, part = part, pos = part.Position,
-		prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
-		click = o:FindFirstChildWhichIsA("ClickDetector", true) }
-	Bayas.n = Bayas.n + 1
-end
-
-local function registrarContenedorBaya(c)
-	if not c then return end
-	for _, o in ipairs(c:GetDescendants()) do
-		if o:IsA("Model") or o:IsA("Tool") or o:IsA("BasePart") then
-			registrarBaya(o, true)
-		end
-	end
-end
-
-local function escanearBayas()
-	for _, n in ipairs({ "Bayas", "Berries", "BayaModels", "Baya" }) do
-		local f = WS:FindFirstChild(n)
-		if f then
-			registrarContenedorBaya(f)
-			for _, o in ipairs(f:GetChildren()) do registrarBaya(o) end
-		end
-	end
-	for _, o in ipairs(WS:GetChildren()) do
-		if esContenedorBaya(o.Name) then registrarContenedorBaya(o) end
-		registrarBaya(o)
-	end
-	Bayas.at = os.clock()
-end
-
-local function escanearBayasProfundo()
-	local cola, cuenta, crudas = { WS }, 0, 0
-	while #cola > 0 do
-		local nodo = table.remove(cola)
-		for _, o in ipairs(nodo:GetChildren()) do
-			cuenta = cuenta + 1
-			if cuenta % 1500 == 0 then
-				task.wait()
-				if not running then return end
-			end
-			local esCont = esContenedorBaya(o.Name)
-			if esCont or esNombreBaya(o) then
-				crudas = crudas + 1
-			end
-			if esCont then
-				registrarContenedorBaya(o)
-			end
-			if o:IsA("Model") or o:IsA("BasePart") or o:IsA("Tool") then
-				registrarBaya(o)
-			end
-			-- baja a CUALQUIER contenedor, no solo Folder/Model
-			if not o:IsA("BasePart") then table.insert(cola, o) end
-		end
-	end
-	Bayas.crudas = crudas
-end
-
-local function mejorBaya(hrp)
-	local mejor, mejorD = nil, math.huge
-	for model, e in pairs(Bayas.modelos) do
-		if not model.Parent then
-			Bayas.modelos[model] = nil
-			Bayas.n = math.max(0, Bayas.n - 1)
-		elseif not bayaHecha[model] then
-			e.pos = e.part.Position
-			if e.pos.Y > -200 then
-				local d = (e.pos - hrp.Position).Magnitude
-				if d < mejorD then
-					mejor, mejorD = e, d
-				end
-			end
-		end
-	end
-	return mejor
 end
 
 local function refreshIslands()
@@ -1827,154 +1687,162 @@ local function frutaTick()
 	end
 end
 
---// ---------- bayas: tick ----------
-local Baya = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge, patrulla = nil, patrullaAt = 0 }
+--// ---------- raid: zona ----------
+local Raid = { zona = nil, zonaAt = 0, enemy = nil, lock = 0, buscarAt = 0 }
 
-local function recogerBaya(e)
-	local c, hrp = getChar()
-	if not hrp then return end
-	local prompt = e.prompt or e.model:FindFirstChildWhichIsA("ProximityPrompt", true)
-	local click = e.click or e.model:FindFirstChildWhichIsA("ClickDetector", true)
+local RAID_PISTAS = {
+	{ "factory", 6 }, { "fabrica", 6 }, { "fábrica", 6 }, { "manufactura", 6 },
+	{ "warehouse", 5 }, { "almacen", 5 }, { "almacén", 5 }, { "bodega", 5 },
+	{ "raid", 4 }, { "hangar", 4 }, { "depot", 4 }, { "deposito", 4 },
+	{ "cafe", 2 }, { "café", 2 }, { "cafeteria", 2 },
+}
 
-	if prompt then
-		pcall(function() fireproximityprompt(prompt) end)
-		pcall(function() prompt:InputHoldBegin() end)
-		local espera = 0.2
-		if prompt.HoldDuration and prompt.HoldDuration > 0 then
-			espera = prompt.HoldDuration + 0.1
-		end
-		task.delay(espera, function()
-			pcall(function() prompt:InputHoldEnd() end)
-		end)
-	end
-
-	if click and type(fireclickdetector) == "function" then
-		pcall(function() fireclickdetector(click) end)
-	end
-
-	if type(firetouchinterest) == "function" then
-		local partes = { e.part }
-		for _, p in ipairs(e.model:GetDescendants()) do
-			if p:IsA("BasePart") and p ~= e.part then
-				table.insert(partes, p)
-				if #partes >= 6 then break end
-			end
-		end
-		for _, p in ipairs(partes) do
-			pcall(function() firetouchinterest(hrp, p, 0) end)
-			pcall(function() firetouchinterest(p, hrp, 0) end)
-			task.wait(0.02)
-			pcall(function() firetouchinterest(hrp, p, 1) end)
-			pcall(function() firetouchinterest(p, hrp, 1) end)
+local function puntosZonaRaid(nombre)
+	local n = string.lower(tostring(nombre))
+	local pt = 0
+	for _, p in ipairs(RAID_PISTAS) do
+		if string.find(n, p[1], 1, true) then
+			if p[2] > pt then pt = p[2] end
 		end
 	end
+	return pt
 end
 
-local function bayaTick()
+local function posDeInstancia(o)
+	if not o then return nil end
+	if o:IsA("BasePart") then return o.Position end
+	local p = o:FindFirstChildWhichIsA("BasePart", true)
+	if p then return p.Position end
+	local ok, piv = pcall(function() return o:GetPivot().Position end)
+	if ok and piv and piv.Magnitude > 50 then return piv end
+	return nil
+end
+
+local function buscarZonaRaid()
+	local mejor, mejorPt = nil, 0
+	local function probar(o)
+		local pt = puntosZonaRaid(o.Name)
+		if pt > 0 and pt >= mejorPt then
+			local pos = posDeInstancia(o)
+			if pos and pos.Y > -100 and pos.Magnitude > 50 then
+				mejor = { name = o.Name, pos = pos, pt = pt }
+				mejorPt = pt
+			end
+		end
+	end
+	local map = WS:FindFirstChild("Map")
+	if map then
+		for _, o in ipairs(map:GetChildren()) do
+			probar(o)
+			for _, h in ipairs(o:GetChildren()) do probar(h) end
+		end
+	end
+	for _, o in ipairs(WS:GetChildren()) do probar(o) end
+	return mejor
+end
+
+-- enemigo real por radio (no depende de la carpeta Enemies)
+local function enemigoEnRadio(pos, radio)
+	local mejor, mejorD = nil, radio
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	if LP.Character then params.FilterDescendantsInstances = { LP.Character } end
+	local ok, partes = pcall(function() return WS:GetPartBoundsInRadius(pos, radio, params) end)
+	if ok and partes then
+		local vistos = {}
+		for _, p in ipairs(partes) do
+			local m = p:FindFirstAncestorOfClass("Model")
+			if m and not vistos[m] and not Players:GetPlayerFromCharacter(m) then
+				vistos[m] = true
+				local hum = m:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					local hrp = hum.RootPart or m:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						local d = (hrp.Position - pos).Magnitude
+						if d < mejorD then
+							mejor = { model = m, hum = hum, hrp = hrp, name = m.Name,
+								boss = true, level = nivelDeMob(m) }
+							mejorD = d
+						end
+					end
+				end
+			end
+		end
+	end
+	if mejor then return mejor, mejorD end
+	-- respaldo: enemigos ya escaneados
+	for _, e in ipairs(Scan.enemies) do
+		if e.hrp.Parent and e.hum.Health > 0 then
+			local d = (e.hrp.Position - pos).Magnitude
+			if d < mejorD then
+				mejor, mejorD = e, d
+			end
+		end
+	end
+	return mejor, mejorD
+end
+
+local function raidTick()
 	local _, hrp = getChar()
 	if not hrp then return end
 	if not Fly.on then startFly() end
+	ensureWeapon()
 	local ahora = os.clock()
 
-	if ahora - Bayas.at > 3 then
-		Bayas.at = ahora
-		pcall(escanearBayas)
+	if not Raid.zona or ahora - Raid.zonaAt > 12 then
+		Raid.zonaAt = ahora
+		local z = buscarZonaRaid()
+		if z then Raid.zona = z end
 	end
 
-	if ahora - Bayas.ultimoProfundo > 8 and not Bayas.profundoActivo then
-		Bayas.ultimoProfundo = ahora
-		Bayas.profundoActivo = true
-		task.spawn(function()
-			pcall(escanearBayasProfundo)
-			Bayas.profundoActivo = false
-		end)
+	if not Raid.zona then
+		Combat.enRango = false
+		status("Auto raid · no encuentro la fábrica")
+		return
 	end
 
-	if Baya.objetivo and (not Baya.objetivo.model.Parent or bayaHecha[Baya.objetivo.model]) then
-		Baya.objetivo = nil
-		Baya.intentos = 0
+	if Raid.enemy and (not Raid.enemy.model.Parent or Raid.enemy.hum.Health <= 0) then
+		Raid.enemy = nil
+		Combat.enRango = false
 	end
 
-	if Baya.objetivo then
-		local dNow = (Baya.objetivo.part.Position - hrp.Position).Magnitude
-		if dNow < Baya.mejorD - 4 then
-			Baya.mejorD = dNow
-			Baya.lock = ahora
-		end
-		if ahora - Baya.lock > 20 then
-			bayaHecha[Baya.objetivo.model] = true
-			Baya.objetivo = nil
-			Baya.intentos = 0
-			status("Baya inalcanzable · siguiente")
-			return
-		end
+	if ahora - Raid.buscarAt > 1 then
+		Raid.buscarAt = ahora
+		local e = enemigoEnRadio(Raid.zona.pos, 450)
+		if e then Raid.enemy = e end
 	end
 
-	if not Baya.objetivo then
-		local e = mejorBaya(hrp)
-		if e then
-			Baya.objetivo = e
-			Baya.intentos = 0
-			Baya.mejorD = math.huge
-			Baya.lock = ahora
-			Baya.patrulla = nil
-		else
-			if not Baya.patrulla
-				or ahora - Baya.patrullaAt > 18
-				or (hrp.Position - Baya.patrulla).Magnitude < 60 then
-				Baya.patrulla = elegirPatrulla(hrp)
-				Baya.patrullaAt = ahora
+	local e = Raid.enemy
+	if e then
+		local tp = e.hrp.Position
+		local punto = Vector3.new(tp.X, tp.Y + (State.alturaCombate or 8), tp.Z)
+		local d3 = (punto - hrp.Position).Magnitude
+		if d3 > 14 then
+			Combat.enRango = false
+			if d3 > 150 then
+				goTo(Vector3.new(tp.X, tp.Y + State.altura, tp.Z))
+			else
+				goTo(punto)
 			end
-			goTo(Baya.patrulla)
-			status(string.format("Peinando islas · %d bayas registradas", Bayas.n))
-			return
+		else
+			goTo(punto)
+			Combat.enRango = true
 		end
-	end
-
-	local e = Baya.objetivo
-	local pos = e.part.Position
-	local d3 = (pos - hrp.Position).Magnitude
-
-	if d3 > 200 then
-		goTo(pos + Vector3.new(0, 60, 0))
-		status(string.format("%s · lejos %d m", e.model.Name, math.floor(d3)))
-		return
-	end
-	if d3 > 4 then
-		goTo(pos + Vector3.new(0, 2, 0))
-		status(string.format("%s · %d m", e.model.Name, math.floor(d3)))
+		local dir = Vector3.new(tp.X - hrp.Position.X, 0, tp.Z - hrp.Position.Z)
+		if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
+		status(string.format("RAID · %s · HP %d · %d m", e.name,
+			math.floor(e.hum.Health), math.floor(d3)))
 		return
 	end
 
-	Baya.intentos = Baya.intentos + 1
-	recogerBaya(e)
-	status(string.format("Recogiendo %s · intento %d", e.model.Name, Baya.intentos))
-	task.wait(0.35)
-
-	local recogida = not e.model.Parent
-	if not recogida and Baya.intentos <= 2 and not State.seguro then
-		local c2, hrp2 = getChar()
-		if hrp2 then
-			hrp2.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0))
-			Fly.pos = hrp2.Position
-			Fly.vel = Vector3.zero
-		end
-		task.wait(0.12)
-		recogerBaya(e)
-		task.wait(0.35)
-		if not e.model.Parent then recogida = true end
-	end
-
-	if recogida then
-		bayaHecha[e.model] = true
-		Baya.objetivo = nil
-		Baya.intentos = 0
-		status("Baya recogida: " .. e.model.Name)
-	elseif Baya.intentos >= 2 then
-		bayaHecha[e.model] = true
-		Baya.objetivo = nil
-		Baya.intentos = 0
-		status("No se pudo recoger: " .. e.model.Name)
+	Combat.enRango = false
+	local d = (Raid.zona.pos - hrp.Position).Magnitude
+	if d > 20 then
+		goTo(Raid.zona.pos + Vector3.new(0, 8, 0))
+		status(string.format("Entrando a %s · %d m", Raid.zona.name, math.floor(d)))
+	else
+		goTo(Raid.zona.pos + Vector3.new(0, 10, 0))
+		status("Dentro de " .. Raid.zona.name .. " · esperando al jefe")
 	end
 end
 
@@ -2235,7 +2103,7 @@ end
 task.spawn(function()
 	while running do
 		task.wait(CONFIG.AtaqueCada)
-		if Combat.enRango and (State.mode == "farm" or State.mode == "boss") then
+		if Combat.enRango and (State.mode == "farm" or State.mode == "boss" or State.mode == "raid") then
 			local _, hrp = getChar()
 			if hrp then
 				atacarZona(hrp.Position, State.seguro and 22 or CONFIG.RadioAtaque,
@@ -2324,10 +2192,10 @@ local function tick()
 		ejecutar("farm", questTick)
 	elseif State.mode == "boss" then
 		ejecutar("boss", bossTick)
+	elseif State.mode == "raid" then
+		ejecutar("raid", raidTick)
 	elseif State.mode == "frutas" then
 		ejecutar("frutas", frutaTick)
-	elseif State.mode == "bayas" then
-		ejecutar("bayas", bayaTick)
 	elseif State.mode == "chests" then
 		ejecutar("cofres", chestTick)
 	elseif State.mode == "travel" then
@@ -2347,10 +2215,12 @@ local function tick()
 		if QF.npc and QF.npc.model then npcN = QF.npc.model.Name end
 		local sig = zonaSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
+		local raidTxt = Raid.zona and Raid.zona.name or "-"
+		if Raid.enemy then raidTxt = raidTxt .. " · " .. Raid.enemy.name end
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nBayas: %d (crudas %d)\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
-			Bayas.n, Bayas.crudas, State.seguro and "SI" or "no",
+			raidTxt, State.seguro and "SI" or "no",
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
 			(mob ~= "" and mob or "-"),
@@ -2388,6 +2258,7 @@ LP.CharacterAdded:Connect(function()
 	Farm.spawn = nil
 	Farm.filtro = ""
 	Farm.contar = false
+	Raid.enemy = nil
 	reiniciarBajas()
 	if State.mode then startFly() end
 end)
@@ -2457,7 +2328,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v9.1", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.3", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2806,24 +2677,25 @@ local function construirUI()
 			end
 		end)
 
-	addHeader(farmPage, "AUTO BAYAS")
-	addToggle(farmPage, "Auto bayas",
-		"Recorre las islas recogiendo todas las bayas que encuentre.",
+	addHeader(farmPage, "AUTO RAID")
+	addToggle(farmPage, "Auto raid",
+		"Entra a la fábrica de la raid y le pega al jefe cuando esté activo.",
 		function(v)
 			if v then
-				State.mode = "bayas"
+				State.mode = "raid"
 				startFly()
-				Baya.objetivo = nil
-				Baya.intentos = 0
-				Baya.lock = 0
-				Baya.patrulla = nil
-				Bayas.ultimoProfundo = 0
-				escanearBayas()
+				Raid.zona = nil
+				Raid.zonaAt = 0
+				Raid.enemy = nil
+				Raid.buscarAt = 0
+				refreshEnemies()
 				if State.autoMin then setMinimized(true) end
-				status("Auto bayas activado")
+				status("Auto raid activado")
 			else
-				if State.mode == "bayas" then State.mode = nil end
-				status("Auto bayas apagado")
+				if State.mode == "raid" then State.mode = nil end
+				Combat.enRango = false
+				Raid.enemy = nil
+				status("Auto raid apagado")
 			end
 		end)
 
@@ -2899,7 +2771,7 @@ local function construirUI()
 	local setPage = addTab("Ajustes")
 	addHeader(setPage, "SEGURIDAD")
 	addToggle(setPage, "Modo seguro",
-		"Menos golpes por segundo, sin teleport a cofres/bayas y radio de ataque menor.",
+		"Menos golpes por segundo, sin teleport a cofres y radio de ataque menor.",
 		function(v) State.seguro = v end)
 	addHeader(setPage, "VUELO")
 	addSegment(setPage, "Velocidad", {
@@ -2929,4 +2801,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v9.1 cargado")
+status("KAB HUB v9.3 cargado")
