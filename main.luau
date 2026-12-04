@@ -1,4 +1,4 @@
---// KAB HUB v9.3 · Blox Fruits · archivo único
+--// KAB HUB v9.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -1687,8 +1687,8 @@ local function frutaTick()
 	end
 end
 
---// ---------- raid: zona ----------
-local Raid = { zona = nil, zonaAt = 0, enemy = nil, lock = 0, buscarAt = 0 }
+--// ---------- raid ----------
+local Raid = { zona = nil, zonaAt = 0, enemy = nil, buscarAt = 0, centro = nil, nucleo = "-" }
 
 local RAID_PISTAS = {
 	{ "factory", 6 }, { "fabrica", 6 }, { "fábrica", 6 }, { "manufactura", 6 },
@@ -1697,20 +1697,36 @@ local RAID_PISTAS = {
 	{ "cafe", 2 }, { "café", 2 }, { "cafeteria", 2 },
 }
 
+local NUCLEO_PISTAS = { "nucleo", "núcleo", "core", "centro", "center", "altar", "portal", "spawn", "boss" }
+
+local NO_RAID = { "npc", "quest", "giver", "vendor", "shop", "merchant", "dialog", "talk", "dador", "mision" }
+
 local function puntosZonaRaid(nombre)
 	local n = string.lower(tostring(nombre))
 	local pt = 0
 	for _, p in ipairs(RAID_PISTAS) do
-		if string.find(n, p[1], 1, true) then
-			if p[2] > pt then pt = p[2] end
-		end
+		if string.find(n, p[1], 1, true) and p[2] > pt then pt = p[2] end
 	end
 	return pt
 end
 
+local function cajaDe(o)
+	if not o then return nil, 0 end
+	if o:IsA("BasePart") then return o.Position, o.Size.Magnitude end
+	if o:IsA("Model") then
+		local ok, cf, size = pcall(function()
+			local c, s = o:GetBoundingBox()
+			return c, s
+		end)
+		if ok and cf then return cf.Position, size and size.Magnitude or 0 end
+	end
+	return nil, 0
+end
+
 local function posDeInstancia(o)
 	if not o then return nil end
-	if o:IsA("BasePart") then return o.Position end
+	local pos = cajaDe(o)
+	if pos then return pos end
 	local p = o:FindFirstChildWhichIsA("BasePart", true)
 	if p then return p.Position end
 	local ok, piv = pcall(function() return o:GetPivot().Position end)
@@ -1718,16 +1734,54 @@ local function posDeInstancia(o)
 	return nil
 end
 
-local function buscarZonaRaid()
+-- busca el núcleo de la raid dentro de la fábrica
+local function buscarNucleo(cont)
+	if not cont then return nil end
 	local mejor, mejorPt = nil, 0
+	local cola, pasos = { cont }, 0
+	while #cola > 0 and pasos < 6000 do
+		local nodo = table.remove(cola)
+		for _, o in ipairs(nodo:GetChildren()) do
+			pasos = pasos + 1
+			local n = string.lower(tostring(o.Name))
+			local pt = 0
+			if string.find(n, "nucleo", 1, true) or string.find(n, "núcleo", 1, true) then pt = 8
+			elseif string.find(n, "core", 1, true) then pt = 8
+			elseif string.find(n, "spawn", 1, true) then pt = 5
+			elseif string.find(n, "boss", 1, true) then pt = 5
+			elseif string.find(n, "centro", 1, true) or string.find(n, "center", 1, true) then pt = 4
+			elseif string.find(n, "altar", 1, true) or string.find(n, "portal", 1, true) then pt = 4
+			end
+			if pt > mejorPt then
+				local pos = posDeInstancia(o)
+				if pos and pos.Y > -100 then
+					mejor = { name = o.Name, pos = pos, pt = pt }
+					mejorPt = pt
+				end
+			end
+			if o:IsA("Model") or o:IsA("Folder") or o:IsA("Configuration") then
+				table.insert(cola, o)
+			end
+		end
+	end
+	return mejor
+end
+
+local function buscarZonaRaid()
+	local mejor, mejorPt, mejorTam = nil, 0, math.huge
 	local function probar(o)
 		local pt = puntosZonaRaid(o.Name)
-		if pt > 0 and pt >= mejorPt then
-			local pos = posDeInstancia(o)
-			if pos and pos.Y > -100 and pos.Magnitude > 50 then
-				mejor = { name = o.Name, pos = pos, pt = pt }
-				mejorPt = pt
-			end
+		if pt <= 0 or pt < mejorPt then return end
+		local pos, tam = cajaDe(o)
+		if not pos then
+			pos = posDeInstancia(o)
+			tam = math.huge
+		end
+		if not pos or pos.Y < -100 or pos.Magnitude < 50 then return end
+		if pt > mejorPt or tam < mejorTam then
+			mejor = { name = o.Name, pos = pos, pt = pt, obj = o }
+			mejorPt = pt
+			mejorTam = tam
 		end
 	end
 	local map = WS:FindFirstChild("Map")
@@ -1741,8 +1795,23 @@ local function buscarZonaRaid()
 	return mejor
 end
 
--- enemigo real por radio (no depende de la carpeta Enemies)
-local function enemigoEnRadio(pos, radio)
+local function esNPCDeRaid(o)
+	local p, v = o, 0
+	while p and p ~= WS and v < 8 do
+		local n = string.lower(tostring(p.Name))
+		if n == "npcs" or n == "npc" then return true end
+		p = p.Parent
+		v = v + 1
+	end
+	local n = string.lower(tostring(o.Name))
+	for _, w in ipairs(NO_RAID) do
+		if string.find(n, w, 1, true) then return true end
+	end
+	return false
+end
+
+-- enemigo real por radio, sin NPCs y exigiendo que sea jefe de raid
+local function enemigoEnRadio(pos, radio, contenedor)
 	local mejor, mejorD = nil, radio
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -1752,30 +1821,27 @@ local function enemigoEnRadio(pos, radio)
 		local vistos = {}
 		for _, p in ipairs(partes) do
 			local m = p:FindFirstAncestorOfClass("Model")
-			if m and not vistos[m] and not Players:GetPlayerFromCharacter(m) then
+			if m and not vistos[m] and not Players:GetPlayerFromCharacter(m)
+				and not esNPCDeRaid(m) then
 				vistos[m] = true
 				local hum = m:FindFirstChildOfClass("Humanoid")
 				if hum and hum.Health > 0 then
-					local hrp = hum.RootPart or m:FindFirstChild("HumanoidRootPart")
-					if hrp then
-						local d = (hrp.Position - pos).Magnitude
-						if d < mejorD then
-							mejor = { model = m, hum = hum, hrp = hrp, name = m.Name,
-								boss = true, level = nivelDeMob(m) }
-							mejorD = d
+					local dentro = (contenedor ~= nil) and m:IsDescendantOf(contenedor)
+					local esBoss = dentro or (hum.MaxHealth or 0) >= 3000
+						or m:GetAttribute("IsBoss") or m:GetAttribute("RaidBoss")
+						or string.find(string.lower(m.Name), "boss", 1, true) ~= nil
+					if esBoss then
+						local hrp = hum.RootPart or m:FindFirstChild("HumanoidRootPart")
+						if hrp then
+							local d = (hrp.Position - pos).Magnitude
+							if d < mejorD then
+								mejor = { model = m, hum = hum, hrp = hrp, name = m.Name,
+									boss = true, level = nivelDeMob(m) }
+								mejorD = d
+							end
 						end
 					end
 				end
-			end
-		end
-	end
-	if mejor then return mejor, mejorD end
-	-- respaldo: enemigos ya escaneados
-	for _, e in ipairs(Scan.enemies) do
-		if e.hrp.Parent and e.hum.Health > 0 then
-			local d = (e.hrp.Position - pos).Magnitude
-			if d < mejorD then
-				mejor, mejorD = e, d
 			end
 		end
 	end
@@ -1792,10 +1858,20 @@ local function raidTick()
 	if not Raid.zona or ahora - Raid.zonaAt > 12 then
 		Raid.zonaAt = ahora
 		local z = buscarZonaRaid()
-		if z then Raid.zona = z end
+		if z then
+			Raid.zona = z
+			local nu = buscarNucleo(z.obj)
+			if nu then
+				Raid.centro = nu.pos
+				Raid.nucleo = nu.name
+			else
+				Raid.centro = z.pos
+				Raid.nucleo = z.name
+			end
+		end
 	end
 
-	if not Raid.zona then
+	if not Raid.zona or not Raid.centro then
 		Combat.enRango = false
 		status("Auto raid · no encuentro la fábrica")
 		return
@@ -1808,7 +1884,7 @@ local function raidTick()
 
 	if ahora - Raid.buscarAt > 1 then
 		Raid.buscarAt = ahora
-		local e = enemigoEnRadio(Raid.zona.pos, 450)
+		local e = enemigoEnRadio(Raid.centro, 220, Raid.zona.obj)
 		if e then Raid.enemy = e end
 	end
 
@@ -1836,13 +1912,13 @@ local function raidTick()
 	end
 
 	Combat.enRango = false
-	local d = (Raid.zona.pos - hrp.Position).Magnitude
-	if d > 20 then
-		goTo(Raid.zona.pos + Vector3.new(0, 8, 0))
-		status(string.format("Entrando a %s · %d m", Raid.zona.name, math.floor(d)))
+	local punto = Raid.centro + Vector3.new(0, 10, 0)
+	local d = (punto - hrp.Position).Magnitude
+	goTo(punto)
+	if d > 25 then
+		status(string.format("Al núcleo · %s · %d m", Raid.nucleo, math.floor(d)))
 	else
-		goTo(Raid.zona.pos + Vector3.new(0, 10, 0))
-		status("Dentro de " .. Raid.zona.name .. " · esperando al jefe")
+		status("Sobre el núcleo · esperando al jefe")
 	end
 end
 
@@ -2216,6 +2292,7 @@ local function tick()
 		local sig = zonaSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
 		local raidTxt = Raid.zona and Raid.zona.name or "-"
+		if Raid.nucleo and Raid.nucleo ~= "-" then raidTxt = raidTxt .. " · núcleo " .. Raid.nucleo end
 		if Raid.enemy then raidTxt = raidTxt .. " · " .. Raid.enemy.name end
 		diagLabel.Text = string.format(
 			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
@@ -2328,7 +2405,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v9.3", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.4", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2679,13 +2756,15 @@ local function construirUI()
 
 	addHeader(farmPage, "AUTO RAID")
 	addToggle(farmPage, "Auto raid",
-		"Entra a la fábrica de la raid y le pega al jefe cuando esté activo.",
+		"Entra a la fábrica, se pone sobre el núcleo y le pega al jefe cuando esté activo.",
 		function(v)
 			if v then
 				State.mode = "raid"
 				startFly()
 				Raid.zona = nil
 				Raid.zonaAt = 0
+				Raid.centro = nil
+				Raid.nucleo = "-"
 				Raid.enemy = nil
 				Raid.buscarAt = 0
 				refreshEnemies()
@@ -2801,4 +2880,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v9.3 cargado")
+status("KAB HUB v9.4 cargado")
