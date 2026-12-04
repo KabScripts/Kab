@@ -1,4 +1,4 @@
---// KAB HUB v1.2 · Blox Fruits · archivo único
+--// KAB HUB v1.0 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -6,7 +6,6 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
-local VIM = game:GetService("VirtualInputManager")
 local RS = game:GetService("ReplicatedStorage")
 local WS = workspace
 local LP = Players.LocalPlayer
@@ -15,10 +14,7 @@ local PG = LP:WaitForChild("PlayerGui")
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
 
--- altura de combate de mobs y jefes (única para ellos)
 local ALTURA_MOB = 5
-
--- alturas exclusivas del auto raid
 local RAID_ALTURA_NUCLEO = 26
 local RAID_ALTURA_BOSS = 16
 
@@ -490,7 +486,6 @@ local function stopFly()
 	end
 end
 
--- crudo = true -> va exacto al punto, sin el clamp de agua
 local function goTo(pos, crudo)
 	if not pos then return end
 	if not Fly.on then startFly() end
@@ -1025,18 +1020,6 @@ local function atacarZona(pos, radio, filtro)
 	return n
 end
 
-local SKILLS = { Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V }
-
-local function skill()
-	if not State.skills then return end
-	Combat.idx = Combat.idx % #SKILLS + 1
-	local key = SKILLS[Combat.idx]
-	pcall(function() VIM:SendKeyEvent(true, key, false, game) end)
-	task.delay(0.06, function()
-		pcall(function() VIM:SendKeyEvent(false, key, false, game) end)
-	end)
-end
-
 local function buscarEnemigo(pos, radio, filtro)
 	local mejor, mejorD = nil, radio or math.huge
 	for _, e in ipairs(Scan.enemies) do
@@ -1050,7 +1033,6 @@ local function buscarEnemigo(pos, radio, filtro)
 	return mejor
 end
 
--- mobs y jefes: justo sobre la cabeza del objetivo
 local function engage(e)
 	local c, hrp, hum = getChar()
 	if not hrp or not hum or not e or not e.hrp.Parent then return end
@@ -1074,11 +1056,6 @@ local function engage(e)
 
 	local dir = plano
 	if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
-
-	if State.skills and os.clock() - Combat.lastSkill >= CONFIG.Habilidad then
-		Combat.lastSkill = os.clock()
-		skill()
-	end
 end
 
 --// ---------- bajas ----------
@@ -1179,7 +1156,6 @@ local function puntajeNombreNPC(nombre)
 	return pt
 end
 
--- recorre workspace.NPCs completo (hasta 4 niveles) buscando humanoides
 local function refrescarNPCs()
 	local carpeta = WS:FindFirstChild("NPCs")
 	if not carpeta then return end
@@ -1254,22 +1230,19 @@ local function tocarNPC(q)
 	return n
 end
 
-local function clicEnPantalla(mundo)
-	local cam = WS.CurrentCamera
-	if not cam then return end
-	local sp, visible = cam:WorldToScreenPoint(mundo)
-	if not visible then return end
-	local p = Vector2.new(sp.X, sp.Y)
-	pcall(function()
-		local VU = game:GetService("VirtualUser")
-		VU:CaptureController()
-		VU:ClickButton1(p)
-	end)
-	pcall(function()
-		VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
-		task.wait(0.05)
-		VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
-	end)
+-- punto al lado del NPC, nunca encima
+local function puntoJuntoANPC(npcPos, hrp)
+	local plano = Vector3.new(hrp.Position.X - npcPos.X, 0, hrp.Position.Z - npcPos.Z)
+	if plano.Magnitude < 1 then
+		plano = Vector3.new(0, 0, 1)
+	end
+	local dir = plano.Unit
+	return npcPos + dir * 6 + Vector3.new(0, 2, 0)
+end
+
+local function distanciaAlNPC(npcPos, hrp)
+	local plano = Vector3.new(hrp.Position.X - npcPos.X, 0, hrp.Position.Z - npcPos.Z)
+	return plano.Magnitude
 end
 
 --// ---------- tracker ----------
@@ -1335,23 +1308,26 @@ local function esNuestroBoton(g)
 	return false
 end
 
+-- clic de GUI solo con VirtualUser (sin cursor de ratón en móvil)
+local function clicBoton(g)
+	if not g then return false end
+	local p = g.AbsolutePosition + g.AbsoluteSize * 0.5
+	local ok = pcall(function()
+		local VU = game:GetService("VirtualUser")
+		VU:CaptureController()
+		VU:ClickButton1(Vector2.new(p.X, p.Y))
+	end)
+	return ok
+end
+
 local function aceptarDialogo()
 	for _, g in ipairs(PG:GetDescendants()) do
-		if g:IsA("TextButton") and g.Visible and g.AbsoluteSize.X > 4 and not esNuestroBoton(g) then
-			local t = string.lower(tostring(g.Text or ""))
+		if (g:IsA("TextButton") or g:IsA("ImageButton")) and g.Visible
+			and g.AbsoluteSize.X > 4 and not esNuestroBoton(g) then
+			local t = string.lower(tostring(g.Text or "") .. " " .. tostring(g.Name or ""))
 			if string.find(t, "aceptar", 1, true) or string.find(t, "accept", 1, true)
 				or string.find(t, "comenzar", 1, true) or string.find(t, "start", 1, true) then
-				local p = g.AbsolutePosition + g.AbsoluteSize * 0.5
-				pcall(function()
-					local VU = game:GetService("VirtualUser")
-					VU:CaptureController()
-					VU:ClickButton1(Vector2.new(p.X, p.Y))
-				end)
-				pcall(function()
-					VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
-					task.wait(0.06)
-					VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
-				end)
+				clicBoton(g)
 				return true
 			end
 		end
@@ -1432,7 +1408,6 @@ local function qElegir()
 		end
 	end
 	if not sp then
-		-- sin zonas: recorrer islas para que carguen los mobs
 		if #Scan.islands > 0 then
 			local isl = Scan.islands[math.random(1, #Scan.islands)]
 			goTo(Vector3.new(isl.pos.X, isl.pos.Y + 40, isl.pos.Z))
@@ -1511,9 +1486,9 @@ local function questTick()
 			QF.t = ahora
 			return
 		end
-		local d = (QF.npcPos - hrp.Position).Magnitude
-		if d > 6 then
-			goTo(QF.npcPos + Vector3.new(0, 3, 0), true)
+		local d = distanciaAlNPC(QF.npcPos, hrp)
+		if d > 7 then
+			goTo(puntoJuntoANPC(QF.npcPos, hrp), true)
 			status(string.format("Al dador · %d m", math.floor(d)))
 			return
 		end
@@ -1527,12 +1502,11 @@ local function questTick()
 		QF.t = ahora
 		local bx, by, bvis, btxt = leerTracker(true)
 		tocarNPC(QF.npc)
-		clicEnPantalla(QF.npcPos + Vector3.new(0, 3, 0))
-		task.wait(0.6)
+		task.wait(0.5)
 		aceptarDialogo()
-		task.wait(0.35)
+		task.wait(0.4)
 		aceptarDialogo()
-		task.wait(0.35)
+		task.wait(0.4)
 		local ax, ay, avis, atxt, amob = leerTracker(true)
 		local cambio = avis and ((not bvis) or atxt ~= btxt)
 		if cambio then
@@ -1630,16 +1604,15 @@ local function questTick()
 			QF.t = ahora
 			return
 		end
-		local d = (QF.npcPos - hrp.Position).Magnitude
-		if d > 6 then
-			goTo(QF.npcPos + Vector3.new(0, 3, 0), true)
+		local d = distanciaAlNPC(QF.npcPos, hrp)
+		if d > 7 then
+			goTo(puntoJuntoANPC(QF.npcPos, hrp), true)
 			status(string.format("Cobrando · %d m", math.floor(d)))
 			return
 		end
 		if ahora - QF.t >= 2.5 then
 			QF.t = ahora
 			tocarNPC(QF.npc)
-			clicEnPantalla(QF.npcPos + Vector3.new(0, 3, 0))
 			task.wait(0.4)
 			aceptarDialogo()
 			task.wait(0.3)
@@ -2878,7 +2851,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v1.2", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v1.0", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -3366,4 +3339,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v1.2 cargado")
+status("KAB HUB v1.0 cargado")
