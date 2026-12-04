@@ -1,4 +1,4 @@
---// KAB HUB v8.6 · Blox Fruits · archivo único
+--// KAB HUB v8.7 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -245,7 +245,7 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local t = Fly.target
 	if not t then return end
-	local modoVuelo = (State.mode == "chests" or State.mode == "frutas")
+	local modoVuelo = (State.mode == "chests" or State.mode == "frutas" or State.mode == "bayas")
 
 	if modoVuelo then
 		if hum and not hum.PlatformStand then hum.PlatformStand = true end
@@ -660,6 +660,67 @@ local function actualizarFrutas()
 	refrescarListaFrutas()
 end
 
+--// ---------- bayas: registro ----------
+local Bayas = { modelos = {}, at = 0 }
+local bayaHecha = setmetatable({}, { __mode = "k" })
+
+local function esNombreBaya(n)
+	n = string.lower(tostring(n))
+	return string.find(n, "baya", 1, true) ~= nil or string.find(n, "berry", 1, true) ~= nil
+end
+
+local function registrarBaya(o)
+	if not o or not o.Parent or Bayas.modelos[o] then return end
+	if not (o:IsA("Model") or o:IsA("BasePart")) then return end
+	if o:IsDescendantOf(LP) then return end
+	if not esNombreBaya(o.Name) then return end
+	if o:FindFirstChildOfClass("Humanoid") then return end
+	local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
+	if not part then return end
+	Bayas.modelos[o] = { model = o, part = part, pos = part.Position,
+		prompt = o:FindFirstChildWhichIsA("ProximityPrompt", true),
+		click = o:FindFirstChildWhichIsA("ClickDetector", true) }
+end
+
+local function escanearBayas()
+	for _, n in ipairs({ "Bayas", "Berries", "BayaModels" }) do
+		local f = WS:FindFirstChild(n)
+		if f then
+			for _, o in ipairs(f:GetChildren()) do registrarBaya(o) end
+		end
+	end
+	for _, o in ipairs(WS:GetChildren()) do registrarBaya(o) end
+	local map = WS:FindFirstChild("Map")
+	if map then
+		for _, o in ipairs(map:GetChildren()) do
+			if esNombreBaya(o.Name) then
+				registrarBaya(o)
+			else
+				for _, hijo in ipairs(o:GetChildren()) do
+					if esNombreBaya(hijo.Name) then registrarBaya(hijo) end
+				end
+			end
+		end
+	end
+	Bayas.at = os.clock()
+end
+
+local function mejorBaya(hrp)
+	local mejor, mejorD = nil, math.huge
+	for model, e in pairs(Bayas.modelos) do
+		if not model.Parent then
+			Bayas.modelos[model] = nil
+		elseif not bayaHecha[model] then
+			e.pos = e.part.Position
+			local d = (e.pos - hrp.Position).Magnitude
+			if d < mejorD then
+				mejor, mejorD = e, d
+			end
+		end
+	end
+	return mejor
+end
+
 local function refreshIslands()
 	local out = {}
 	local map = WS:FindFirstChild("Map")
@@ -1043,7 +1104,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v86" then return true end
+		if p.Name == "KAB_v87" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1678,6 +1739,141 @@ local function frutaTick()
 	end
 end
 
+--// ---------- bayas: tick ----------
+local Baya = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge }
+
+local function recogerBaya(e)
+	local c, hrp = getChar()
+	if not hrp then return end
+	local prompt = e.prompt or e.model:FindFirstChildWhichIsA("ProximityPrompt", true)
+	local click = e.click or e.model:FindFirstChildWhichIsA("ClickDetector", true)
+
+	if prompt then
+		pcall(function() fireproximityprompt(prompt) end)
+		pcall(function() prompt:InputHoldBegin() end)
+		local espera = 0.2
+		if prompt.HoldDuration and prompt.HoldDuration > 0 then
+			espera = prompt.HoldDuration + 0.1
+		end
+		task.delay(espera, function()
+			pcall(function() prompt:InputHoldEnd() end)
+		end)
+	end
+
+	if click and type(fireclickdetector) == "function" then
+		pcall(function() fireclickdetector(click) end)
+	end
+
+	if type(firetouchinterest) == "function" then
+		local partes = { e.part }
+		for _, p in ipairs(e.model:GetDescendants()) do
+			if p:IsA("BasePart") and p ~= e.part then
+				table.insert(partes, p)
+				if #partes >= 6 then break end
+			end
+		end
+		for _, p in ipairs(partes) do
+			pcall(function() firetouchinterest(hrp, p, 0) end)
+			pcall(function() firetouchinterest(p, hrp, 0) end)
+			task.wait(0.02)
+			pcall(function() firetouchinterest(hrp, p, 1) end)
+			pcall(function() firetouchinterest(p, hrp, 1) end)
+		end
+	end
+end
+
+local function bayaTick()
+	local _, hrp = getChar()
+	if not hrp then return end
+	if not Fly.on then startFly() end
+	local ahora = os.clock()
+
+	if ahora - Bayas.at > 3 then
+		pcall(escanearBayas)
+	end
+
+	if Baya.objetivo and (not Baya.objetivo.model.Parent or bayaHecha[Baya.objetivo.model]) then
+		Baya.objetivo = nil
+		Baya.intentos = 0
+	end
+
+	if Baya.objetivo then
+		local dNow = (Baya.objetivo.part.Position - hrp.Position).Magnitude
+		if dNow < Baya.mejorD - 4 then
+			Baya.mejorD = dNow
+			Baya.lock = ahora
+		end
+		if ahora - Baya.lock > 20 then
+			bayaHecha[Baya.objetivo.model] = true
+			Baya.objetivo = nil
+			Baya.intentos = 0
+			status("Baya inalcanzable · siguiente")
+			return
+		end
+	end
+
+	if not Baya.objetivo then
+		local e = mejorBaya(hrp)
+		if e then
+			Baya.objetivo = e
+			Baya.intentos = 0
+			Baya.mejorD = math.huge
+			Baya.lock = ahora
+		else
+			local a = math.random() * math.pi * 2
+			goToGround(hrp.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * math.random(600, 1400))
+			status("Sin bayas a la vista · explorando")
+			return
+		end
+	end
+
+	local e = Baya.objetivo
+	local pos = e.part.Position
+	local d3 = (pos - hrp.Position).Magnitude
+
+	if d3 > 200 then
+		goTo(pos + Vector3.new(0, 60, 0))
+		status(string.format("%s · lejos %d m", e.model.Name, math.floor(d3)))
+		return
+	end
+	if d3 > 4 then
+		goTo(pos + Vector3.new(0, 2, 0))
+		status(string.format("%s · %d m", e.model.Name, math.floor(d3)))
+		return
+	end
+
+	Baya.intentos = Baya.intentos + 1
+	recogerBaya(e)
+	status(string.format("Recogiendo %s · intento %d", e.model.Name, Baya.intentos))
+	task.wait(0.35)
+
+	local recogida = not e.model.Parent
+	if not recogida and Baya.intentos <= 2 then
+		local c2, hrp2 = getChar()
+		if hrp2 then
+			hrp2.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0))
+			Fly.pos = hrp2.Position
+			Fly.vel = Vector3.zero
+		end
+		task.wait(0.12)
+		recogerBaya(e)
+		task.wait(0.35)
+		if not e.model.Parent then recogida = true end
+	end
+
+	if recogida then
+		bayaHecha[e.model] = true
+		Baya.objetivo = nil
+		Baya.intentos = 0
+		status("Baya recogida: " .. e.model.Name)
+	elseif Baya.intentos >= 2 then
+		bayaHecha[e.model] = true
+		Baya.objetivo = nil
+		Baya.intentos = 0
+		status("No se pudo recoger: " .. e.model.Name)
+	end
+end
+
 local function travelTick()
 	local _, hrp = getChar()
 	if not hrp or not State.travelPos then return end
@@ -2026,6 +2222,8 @@ local function tick()
 		ejecutar("boss", bossTick)
 	elseif State.mode == "frutas" then
 		ejecutar("frutas", frutaTick)
+	elseif State.mode == "bayas" then
+		ejecutar("bayas", bayaTick)
 	elseif State.mode == "chests" then
 		ejecutar("cofres", chestTick)
 	elseif State.mode == "travel" then
@@ -2046,8 +2244,9 @@ local function tick()
 		local sig = zonaSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nBayas: %d\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
+			(contarBayas()),
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
 			(mob ~= "" and mob or "-"),
@@ -2127,7 +2326,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v86", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v87", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2154,7 +2353,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.6", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.7", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2503,6 +2702,25 @@ local function construirUI()
 			end
 		end)
 
+	addHeader(farmPage, "AUTO BAYAS")
+	addToggle(farmPage, "Auto bayas",
+		"Recorre el mar recogiendo todas las bayas que encuentre.",
+		function(v)
+			if v then
+				State.mode = "bayas"
+				startFly()
+				Baya.objetivo = nil
+				Baya.intentos = 0
+				Baya.lock = 0
+				escanearBayas()
+				if State.autoMin then setMinimized(true) end
+				status("Auto bayas activado")
+			else
+				if State.mode == "bayas" then State.mode = nil end
+				status("Auto bayas apagado")
+			end
+		end)
+
 	local chestPage = addTab("Cofres")
 	addHeader(chestPage, "COFRES")
 	addToggle(chestPage, "Auto cofres",
@@ -2601,4 +2819,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.6 cargado")
+status("KAB HUB v8.7 cargado")
