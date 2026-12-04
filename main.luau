@@ -1,4 +1,4 @@
---// KAB HUB v9.4 · Blox Fruits · archivo único
+--// KAB HUB v9.5 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -14,6 +14,9 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
+
+local RAID_ALTURA = 26
+local RAID_ALTURA_COMBATE = 16
 
 local COL = {
 	bg = Color3.fromRGB(12, 16, 26), card = Color3.fromRGB(22, 29, 45),
@@ -1697,8 +1700,6 @@ local RAID_PISTAS = {
 	{ "cafe", 2 }, { "café", 2 }, { "cafeteria", 2 },
 }
 
-local NUCLEO_PISTAS = { "nucleo", "núcleo", "core", "centro", "center", "altar", "portal", "spawn", "boss" }
-
 local NO_RAID = { "npc", "quest", "giver", "vendor", "shop", "merchant", "dialog", "talk", "dador", "mision" }
 
 local function puntosZonaRaid(nombre)
@@ -1891,12 +1892,12 @@ local function raidTick()
 	local e = Raid.enemy
 	if e then
 		local tp = e.hrp.Position
-		local punto = Vector3.new(tp.X, tp.Y + (State.alturaCombate or 8), tp.Z)
+		local punto = Vector3.new(tp.X, tp.Y + RAID_ALTURA_COMBATE, tp.Z)
 		local d3 = (punto - hrp.Position).Magnitude
 		if d3 > 14 then
 			Combat.enRango = false
 			if d3 > 150 then
-				goTo(Vector3.new(tp.X, tp.Y + State.altura, tp.Z))
+				goTo(Vector3.new(tp.X, tp.Y + RAID_ALTURA, tp.Z))
 			else
 				goTo(punto)
 			end
@@ -1912,7 +1913,7 @@ local function raidTick()
 	end
 
 	Combat.enRango = false
-	local punto = Raid.centro + Vector3.new(0, 10, 0)
+	local punto = Raid.centro + Vector3.new(0, RAID_ALTURA, 0)
 	local d = (punto - hrp.Position).Magnitude
 	goTo(punto)
 	if d > 25 then
@@ -2405,7 +2406,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v9.4", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v9.5", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2880,4 +2881,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v9.4 cargado")
+status("KAB HUB v9.5 cargado")
