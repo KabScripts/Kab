@@ -1,4 +1,4 @@
---// KAB HUB v7.9 · Blox Fruits · archivo único
+--// KAB HUB v8.0 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -63,11 +63,13 @@ local function normalizar(s)
 	return (tostring(s or ""):lower():gsub("[^%a]", ""))
 end
 
+-- comparación bidireccional: "agresorvenenoso" vs "agresorvenenosos"
 local function puntajeMob(n, m)
 	if m == nil or m == "" or n == "" then return 0 end
 	if n == m then return 4 end
 	if string.sub(n, 1, #m) == m then return 3 end
-	if string.find(n, m, 1, true) then return 2 end
+	if string.sub(m, 1, #n) == n then return 3 end
+	if string.find(n, m, 1, true) or string.find(m, n, 1, true) then return 2 end
 	return 0
 end
 
@@ -778,7 +780,7 @@ local function contarBajas(hrp, filtro)
 	end
 end
 
---// ---------- farmeo base (SOLO alrededor del spawn) ----------
+--// ---------- farmeo base ----------
 local Farm = { spawn = nil, enemy = nil, arrived = nil, filtro = "", contar = false }
 
 local function farmTick()
@@ -836,33 +838,7 @@ local function farmTick()
 	end
 end
 
---// ---------- remoto ----------
-local CommF
-do
-	local Remotes = RS:FindFirstChild("Remotes")
-	CommF = Remotes and Remotes:FindFirstChild("CommF_")
-	if not CommF then CommF = RS:FindFirstChild("CommF_", true) end
-end
-
-local function invokeCommF(...)
-	if not CommF then return nil end
-	local args = { ... }
-	local listo, res = false, nil
-	task.spawn(function()
-		local ok, r = pcall(function()
-			return CommF:InvokeServer(table.unpack(args))
-		end)
-		if ok then res = r end
-		listo = true
-	end)
-	local t0 = os.clock()
-	while not listo and os.clock() - t0 < 1.5 do
-		task.wait(0.05)
-	end
-	return res
-end
-
---// ---------- NPC por proximidad ----------
+--// ---------- NPC ----------
 local NPCs = { lista = {}, at = 0 }
 
 local function esQuestGiver(m)
@@ -903,7 +879,6 @@ local function npcCerca(pos, radio)
 	return mejor, mejorD
 end
 
--- toca TODO lo cercano: al jugador o al NPC
 local function tocarZona(centro, radio)
 	local c, hrp = getChar()
 	if not hrp then return end
@@ -913,9 +888,7 @@ local function tocarZona(centro, radio)
 	local n = 0
 	for _, m in ipairs(carpeta:GetDescendants()) do
 		if m:IsA("BasePart") then
-			local cercaJugador = (m.Position - base).Magnitude <= 45
-			local cercaNPC = (m.Position - centro).Magnitude <= radio
-			if cercaJugador or cercaNPC then
+			if (m.Position - base).Magnitude <= 45 or (m.Position - centro).Magnitude <= radio then
 				if type(firetouchinterest) == "function" then
 					pcall(function() firetouchinterest(hrp, m, 0) end)
 					pcall(function() firetouchinterest(hrp, m, 1) end)
@@ -943,40 +916,31 @@ local function tocarZona(centro, radio)
 	return n
 end
 
---// ---------- tracker de misión ----------
-local PanelQ = { at = 0, x = 0, y = 0, vis = false, texto = "" }
-
-local function leerTracker(forzar)
-	if not forzar and os.clock() - PanelQ.at < 0.35 then
-		return PanelQ.x, PanelQ.y, PanelQ.vis, PanelQ.texto
-	end
-	PanelQ.at = os.clock()
-	PanelQ.x, PanelQ.y, PanelQ.vis, PanelQ.texto = 0, 0, false, ""
-	for _, d in ipairs(PG:GetDescendants()) do
-		if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
-			local x, y = string.match(d.Text, "%((%d+)%s*/%s*(%d+)%)")
-			if not x then
-				x, y = string.match(d.Text, "(%d+)%s*/%s*(%d+)")
-			end
-			if x then
-				local xi, yi = tonumber(x), tonumber(y)
-				if yi and yi >= 1 and yi <= 60 then
-					PanelQ.x, PanelQ.y, PanelQ.vis, PanelQ.texto = xi, yi, true, d.Text
-					return xi, yi, true, d.Text
-				end
-			end
-		end
-	end
-	return 0, 0, false, ""
+-- click real sobre el NPC en pantalla
+local function clicEnPantalla(mundo)
+	local cam = WS.CurrentCamera
+	if not cam then return end
+	local sp, visible = cam:WorldToScreenPoint(mundo)
+	if not visible then return end
+	local p = Vector2.new(sp.X, sp.Y)
+	pcall(function()
+		local VU = game:GetService("VirtualUser")
+		VU:CaptureController()
+		VU:ClickButton1(p)
+	end)
+	pcall(function()
+		VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
+		task.wait(0.05)
+		VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
+	end)
 end
 
--- saca el nombre del mob del texto de la misión
+--// ---------- TRACKER (solo "(x/y)", prioriza "Derrota") ----------
+local PanelQ = { at = 0, x = 0, y = 0, vis = false, texto = "", mob = "" }
+
 local function mobDelTracker(texto)
 	if not texto or texto == "" then return "" end
 	local nombre = string.match(texto, "%d+%s+([%a%s%-'áéíóúñ]+)%s*%(")
-	if not nombre then
-		nombre = string.match(texto, "%d+%s+([%a%s%-'áéíóúñ]+)$")
-	end
 	if nombre then
 		nombre = nombre:gsub("^%s+", ""):gsub("%s+$", "")
 		if #nombre >= 3 then return normalizar(nombre) end
@@ -984,10 +948,50 @@ local function mobDelTracker(texto)
 	return ""
 end
 
+local function leerTracker(forzar)
+	if not forzar and os.clock() - PanelQ.at < 0.3 then
+		return PanelQ.x, PanelQ.y, PanelQ.vis, PanelQ.texto, PanelQ.mob
+	end
+	PanelQ.at = os.clock()
+
+	local mejor, mejorPuntaje = nil, 0
+	for _, d in ipairs(PG:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+			local x, y = string.match(d.Text, "%((%d+)%s*/%s*(%d+)%)")
+			if x then
+				local xi, yi = tonumber(x), tonumber(y)
+				if yi and yi >= 1 and yi <= 60 then
+					local bajo = string.lower(d.Text)
+					local pt = 0
+					if string.find(bajo, "derrota", 1, true) or string.find(bajo, "defeat", 1, true)
+						or string.find(bajo, "mata", 1, true) or string.find(bajo, "elimina", 1, true) then
+						pt = 10
+					end
+					if d.Name == "title_1" then pt = pt + 5 end
+					if pt > mejorPuntaje then
+						mejorPuntaje = pt
+						mejor = { x = xi, y = yi, texto = d.Text }
+					end
+				end
+			end
+		end
+	end
+
+	if mejor then
+		PanelQ.x, PanelQ.y, PanelQ.vis = mejor.x, mejor.y, true
+		PanelQ.texto = mejor.texto
+		PanelQ.mob = mobDelTracker(mejor.texto)
+		return PanelQ.x, PanelQ.y, true, PanelQ.texto, PanelQ.mob
+	end
+
+	PanelQ.x, PanelQ.y, PanelQ.vis, PanelQ.texto, PanelQ.mob = 0, 0, false, "", ""
+	return 0, 0, false, "", ""
+end
+
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v79" then return true end
+		if p.Name == "KAB_v80" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1043,7 +1047,7 @@ local function seaActual()
 	return SEA
 end
 
---// ---------- ciclo de misión ----------
+--// ---------- ciclo ----------
 local QF = { fase = "elegir", spawn = nil, npcPos = nil, meta = 8, aceptada = false,
 	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinMob = 0 }
 
@@ -1055,7 +1059,7 @@ local function spawnApto()
 			if not mejor or s.level > mejor.level then mejor = s end
 		end
 	end
-	return mejor, nivel
+	return mejor
 end
 
 local function spawnSiguiente(nivel)
@@ -1069,6 +1073,34 @@ local function spawnSiguiente(nivel)
 end
 
 local function qElegir()
+	-- 1) si YA hay misión activa, farmear esa
+	local x, y, vis, txt, mob = leerTracker(true)
+	if vis and mob ~= "" then
+		local sp = nil
+		for _, s in ipairs(Scan.spawns) do
+			if not s.boss and puntajeMob(s.nameN, mob) >= 2 then
+				if not sp or s.level > sp.level then sp = s end
+			end
+		end
+		if sp then
+			QF.spawn = sp
+			QF.meta = y
+			QF.aceptada = true
+			QF.mobFiltro = mob
+			QF.fase = "matar"
+			Farm.spawn = sp
+			Farm.filtro = mob
+			Farm.contar = true
+			reiniciarBajas()
+			Bajas.n = x
+			QF.prevX = x
+			QF.sinAvance = os.clock()
+			QF.sinMob = os.clock()
+			return true
+		end
+	end
+
+	-- 2) si no, elegir spawn por nivel y NPC
 	local mejor = spawnApto()
 	if not mejor then return false end
 
@@ -1109,7 +1141,7 @@ local function questTick()
 			return
 		end
 		local d = (QF.npcPos - hrp.Position).Magnitude
-		if d > 12 then
+		if d > 10 then
 			goTo(QF.npcPos + Vector3.new(0, 2, 0))
 			status(string.format("Al NPC · %d m", math.floor(d)))
 			return
@@ -1124,34 +1156,35 @@ local function questTick()
 		QF.t = ahora
 		local bx, by, bvis, btxt = leerTracker(true)
 		tocarZona(QF.npcPos, 90)
+		clicEnPantalla(QF.npcPos + Vector3.new(0, 3, 0))
 		task.wait(0.5)
 		aceptarDialogo()
 		task.wait(0.4)
-		local ax, ay, avis, atxt = leerTracker(true)
+		local ax, ay, avis, atxt, amob = leerTracker(true)
 		local cambio = (avis and not bvis) or (avis and bvis and atxt ~= btxt)
 		if cambio then
 			QF.meta = ay
 			QF.aceptada = true
-			QF.mobFiltro = mobDelTracker(atxt)
+			QF.mobFiltro = amob
 			reiniciarBajas()
 			Bajas.n = ax
 			QF.prevX = ax
 			QF.sinAvance = ahora
 			QF.sinMob = ahora
 			QF.fase = "matar"
-			Farm.filtro = QF.mobFiltro
+			Farm.filtro = amob
 			Farm.contar = true
-			status(string.format("Misión tomada: %d/%d", ax, ay))
+			status(string.format("Misión: %d/%d %s", ax, ay, amob))
 			return
 		end
 		QF.intentos = QF.intentos + 1
-		if QF.intentos >= 10 then
+		if QF.intentos >= 12 then
 			QF.fase = "matar"
-			Farm.filtro = QF.mobFiltro
+			Farm.filtro = ""
 			Farm.contar = true
 			status("El NPC no dio misión · farmeando la zona")
 		else
-			status(string.format("Pidiendo misión (%d/10)", QF.intentos))
+			status(string.format("Pidiendo misión (%d/12)", QF.intentos))
 		end
 		return
 	end
@@ -1175,7 +1208,7 @@ local function questTick()
 			end
 		end
 
-		if QF.aceptada and ahora - QF.sinAvance > 50 then
+		if QF.aceptada and ahora - QF.sinAvance > 60 then
 			QF.fase = "elegir"
 			Farm.contar = false
 			Combat.enRango = false
@@ -1184,7 +1217,7 @@ local function questTick()
 		end
 
 		if QF.mobFiltro ~= "" and not buscarEnemigo(QF.spawn.pos, 900, QF.mobFiltro)
-			and ahora - QF.sinMob > 15 then
+			and ahora - QF.sinMob > 20 then
 			QF.mobFiltro = ""
 			Farm.filtro = ""
 		end
@@ -1202,7 +1235,7 @@ local function questTick()
 			return
 		end
 		local d = (QF.npcPos - hrp.Position).Magnitude
-		if d > 12 then
+		if d > 10 then
 			goTo(QF.npcPos + Vector3.new(0, 2, 0))
 			status(string.format("Cobrando · %d m", math.floor(d)))
 			return
@@ -1210,12 +1243,15 @@ local function questTick()
 		if ahora - QF.t >= 2.2 then
 			QF.t = ahora
 			tocarZona(QF.npcPos, 90)
+			clicEnPantalla(QF.npcPos + Vector3.new(0, 3, 0))
 			task.wait(0.4)
 			aceptarDialogo()
 			task.wait(0.3)
-			invokeCommF("Reward")
-			QF.fase = "elegir"
-			status("Recompensa cobrada")
+			local _, _, vis2 = leerTracker(true)
+			if not vis2 then
+				QF.fase = "elegir"
+				status("Recompensa cobrada")
+			end
 		end
 		return
 	end
@@ -1922,21 +1958,20 @@ local function tick()
 
 	if now >= nextScan.diag and diagLabel then
 		nextScan.diag = now + 1
-		local x, y, vis, txt = leerTracker()
+		local x, y, vis, txt, mob = leerTracker()
 		local nivel = playerLevel()
 		local sp = "-"
 		if QF.spawn then sp = string.format("%s [%d]", QF.spawn.name, QF.spawn.level) end
 		local sig = spawnSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nEnemigos: %d\nFase: %s\nFarm: %s\nSiguiente: %s\nMisión: %s\nFiltro: %s\nBajas: %d/%d\nTracker: %s\nCommF: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nEnemigos: %d\nFase: %s\nFarm: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies,
 			QF.fase, sp, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
-			(QF.mobFiltro ~= "" and QF.mobFiltro or "todos"),
+			(mob ~= "" and mob or "-"),
 			Bajas.n, QF.meta,
-			(txt ~= "" and txt:sub(1, 40) or "-"),
-			CommF and "OK" or "FALTA",
+			(txt ~= "" and txt:sub(1, 34) or "-"),
 			Fly.on and "activo" or "off", lastError)
 	end
 end
@@ -2010,7 +2045,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v79", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v80", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2037,7 +2072,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v7.9", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.0", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2314,7 +2349,7 @@ local function construirUI()
 	end
 	addHeader(farmPage, "FARMEO")
 	addToggle(farmPage, "Farmeo automático",
-		"Misión del NPC → matar el total → volver a cobrar. Solo mobs ≤ tu nivel.",
+		"Misión del NPC → matar el total exacto → cobrar → repetir.",
 		function(v)
 			if v then
 				State.mode = "farm"
@@ -2482,4 +2517,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v7.9 cargado")
+status("KAB HUB v8.0 cargado")
