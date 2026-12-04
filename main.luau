@@ -1,4 +1,4 @@
---// KAB HUB v8.3 · Blox Fruits · archivo único
+--// KAB HUB v8.4 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -112,10 +112,14 @@ local function nivelDeMob(m)
 	if typeof(a) == "number" then return a end
 	local lv = tonumber(string.match(m.Name, "[LlNn][vV]%.?%s*(%d+)"))
 	if lv then return lv end
-	for _, d in ipairs(m:GetDescendants()) do
-		if d:IsA("TextLabel") and d.Text ~= "" then
-			local x = tonumber(string.match(d.Text, "[LlNn][vV]%.?%s*(%d+)"))
-			if x then return x end
+	for _, d in ipairs(m:GetChildren()) do
+		if d:IsA("BillboardGui") then
+			for _, t in ipairs(d:GetDescendants()) do
+				if t:IsA("TextLabel") then
+					local x = tonumber(string.match(t.Text, "[LlNn][vV]%.?%s*(%d+)"))
+					if x then return x end
+				end
+			end
 		end
 	end
 	return nil
@@ -440,6 +444,16 @@ local function zonaDeNivel(nivel)
 	for _, g in pairs(grupos) do
 		g.pos = g.pos / math.max(1, g.n)
 		if not mejor or g.level > mejor.level then mejor = g end
+	end
+	return mejor
+end
+
+local function mejorSpawnNivel(nivel)
+	local mejor = nil
+	for _, s in ipairs(Scan.spawns) do
+		if not s.boss and s.level and s.level <= nivel then
+			if not mejor or s.level > mejor.level then mejor = s end
+		end
 	end
 	return mejor
 end
@@ -880,36 +894,16 @@ local function farmTick()
 	end
 end
 
---// ---------- NPC: por cartel de misión ----------
+--// ---------- NPC (rápido: solo modelos con Humanoid) ----------
 local NPCs = { lista = {}, at = 0 }
 
-local function cartelMision(m)
-	for _, d in ipairs(m:GetDescendants()) do
-		if d:IsA("TextLabel") and d.Text ~= "" then
-			local t = string.lower(d.Text)
-			if string.find(t, "mision", 1, true) or string.find(t, "quest", 1, true) then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-local function puntajeNPC(m)
-	local n = string.lower(m.Name)
+local function puntajeNombreNPC(nombre)
+	local n = string.lower(nombre)
 	local pt = 0
-	local hum = m:FindFirstChildOfClass("Humanoid")
-	if hum then pt = pt + 100 end
-	if string.find(n, "dador", 1, true) then pt = pt + 80 end
-	if string.find(n, "mision", 1, true) then pt = pt + 50 end
-	if string.find(n, "quest giver", 1, true) then pt = pt + 60 end
-	if cartelMision(m) then pt = pt + 40 end
-	if m:GetAttribute("NPCReady") ~= nil then pt = pt + 10 end
-	if string.find(n, "ciudad", 1, true) or string.find(n, "pueblo", 1, true)
-		or string.find(n, "town", 1, true) or string.find(n, "isla", 1, true)
-		or string.find(n, "island", 1, true) or string.find(n, "casa", 1, true) then
-		pt = pt - 120
-	end
+	if string.find(n, "dador", 1, true) then pt = pt + 100 end
+	if string.find(n, "quest giver", 1, true) then pt = pt + 100 end
+	if string.find(n, "mision", 1, true) then pt = pt + 60 end
+	if string.find(n, "quest", 1, true) then pt = pt + 60 end
 	return pt
 end
 
@@ -917,13 +911,18 @@ local function refrescarNPCs()
 	local carpeta = WS:FindFirstChild("NPCs")
 	if not carpeta then return end
 	local out = {}
-	for _, m in ipairs(carpeta:GetDescendants()) do
-		if m:IsA("Model") then
-			local pt = puntajeNPC(m)
-			if pt >= 100 then
-				local p = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
-				if p then
-					out[#out + 1] = { model = m, pos = p.Position, pts = pt }
+	for _, m in ipairs(carpeta:GetChildren()) do
+		local lista = { m }
+		for _, hijo in ipairs(m:GetChildren()) do
+			if hijo:IsA("Model") then table.insert(lista, hijo) end
+		end
+		for _, mod in ipairs(lista) do
+			local hum = mod:FindFirstChildOfClass("Humanoid")
+			local p = hum and (mod:FindFirstChild("HumanoidRootPart") or hum.RootPart)
+			if p then
+				local pts = puntajeNombreNPC(mod.Name)
+				if pts > 0 then
+					out[#out + 1] = { model = mod, pos = p.Position, pts = pts }
 				end
 			end
 		end
@@ -933,7 +932,7 @@ local function refrescarNPCs()
 end
 
 local function npcCerca(pos, radio)
-	if os.clock() - NPCs.at > 4 then refrescarNPCs() end
+	if os.clock() - NPCs.at > 5 then refrescarNPCs() end
 	local mejor, mejorD = nil, radio or 900
 	for _, q in ipairs(NPCs.lista) do
 		if q.model.Parent then
@@ -946,7 +945,6 @@ local function npcCerca(pos, radio)
 	return mejor, mejorD
 end
 
--- toca SOLO el modelo del NPC elegido
 local function tocarNPC(q)
 	local c, hrp = getChar()
 	if not hrp or not q or not q.model or not q.model.Parent then return 0 end
@@ -1044,7 +1042,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v83" then return true end
+		if p.Name == "KAB_v84" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1110,11 +1108,13 @@ local function zonaSiguiente(nivel)
 end
 
 local function qElegir()
+	local nivel = playerLevel()
+
 	local x, y, vis, txt, mob = leerTracker(true)
 	if vis and mob ~= "" then
 		local p = posDeMob(mob)
 		if p then
-			QF.spawn = { name = mob, nameN = mob, level = playerLevel(), pos = p,
+			QF.spawn = { name = mob, nameN = mob, level = nivel, pos = p,
 				boss = false, key = "MISION|" .. mob }
 			QF.meta = y
 			QF.aceptada = true
@@ -1132,47 +1132,39 @@ local function qElegir()
 		end
 	end
 
-	local nivel = playerLevel()
 	local zona = zonaDeNivel(nivel)
-	if zona then
-		QF.spawn = { name = zona.name, nameN = zona.nameN, level = zona.level,
-			pos = zona.pos, boss = false, key = "ZONA|" .. zona.nameN }
-		Farm.spawn = QF.spawn
-		Farm.enemy = nil
-		Farm.arrived = nil
-		reiniciarBajas()
-		QF.meta = 8
-		QF.aceptada = false
-		QF.mobFiltro = ""
-		QF.intentos = 0
-		QF.t = 0
-		QF.prevX = 0
-		QF.sinAvance = os.clock()
-		QF.sinMob = os.clock()
-		local q = npcCerca(zona.pos, 1500)
-		QF.npc = q
-		QF.npcPos = q and q.pos or nil
-		QF.fase = QF.npcPos and "irnpc" or "matar"
-		return true
+	local spawnT = mejorSpawnNivel(nivel)
+
+	local usarZona = zona
+	if spawnT and (not zona or spawnT.level > (zona.level or 0) + 100) then
+		usarZona = nil
 	end
 
-	local mejor = nil
-	for _, s in ipairs(Scan.spawns) do
-		if not s.boss and s.level <= nivel then
-			if not mejor or s.level > mejor.level then mejor = s end
-		end
+	local punto = nil
+	if usarZona then
+		punto = usarZona.pos
+		QF.spawn = { name = usarZona.name, nameN = usarZona.nameN, level = usarZona.level,
+			pos = usarZona.pos, boss = false, key = "ZONA|" .. usarZona.nameN }
+	elseif spawnT then
+		punto = spawnT.pos
+		QF.spawn = spawnT
 	end
-	if not mejor then return false end
-	QF.spawn = mejor
-	Farm.spawn = mejor
+
+	if not punto then return false end
+
+	Farm.spawn = QF.spawn
+	Farm.enemy = nil
+	Farm.arrived = nil
 	reiniciarBajas()
+	QF.meta = 8
 	QF.aceptada = false
 	QF.mobFiltro = ""
 	QF.intentos = 0
 	QF.t = 0
 	QF.prevX = 0
 	QF.sinAvance = os.clock()
-	local q = npcCerca(mejor.pos, 1500)
+	QF.sinMob = os.clock()
+	local q = npcCerca(punto, 2500)
 	QF.npc = q
 	QF.npcPos = q and q.pos or nil
 	QF.fase = QF.npcPos and "irnpc" or "matar"
@@ -2028,8 +2020,8 @@ local function tick()
 		local sig = zonaSiguiente(nivel)
 		local sigTxt = sig and string.format("%s [%d]", sig.name, sig.level) or "-"
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nFase: %s\nFarm: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
-			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies,
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nFase: %s\nFarm: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
 			QF.fase, sp, npcN, sigTxt,
 			vis and string.format("%d/%d", x, y) or "-",
 			(mob ~= "" and mob or "-"),
@@ -2109,7 +2101,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v83", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v84", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2136,7 +2128,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.3", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.4", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2583,4 +2575,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.3 cargado")
+status("KAB HUB v8.4 cargado")
