@@ -1,4 +1,4 @@
---// KAB HUB v8.1 · Blox Fruits · archivo único
+--// KAB HUB v8.2 · Blox Fruits · archivo único
 if type(getgenv().KAB_Unload) == "function" then pcall(getgenv().KAB_Unload) end
 getgenv().KAB_Unload = nil
 
@@ -105,7 +105,6 @@ local function playerLevel()
 	return nivelCache
 end
 
--- nivel del mob: valor, atributo, nombre o cartel "[Nv. 1650]"
 local function nivelDeMob(m)
 	local v = m:FindFirstChild("Level")
 	if v and (v:IsA("IntValue") or v:IsA("NumberValue")) then return v.Value end
@@ -423,7 +422,7 @@ local function refreshSpawns()
 	Scan.spawns = out
 end
 
---// ---------- zona por nivel (usa MOBS VIVOS) ----------
+--// ---------- zona por nivel (MOBS VIVOS) ----------
 local function zonaDeNivel(nivel)
 	local grupos = {}
 	for _, e in ipairs(Scan.enemies) do
@@ -823,6 +822,10 @@ local function contarBajas(hrp, filtro)
 	end
 end
 
+--// ---------- estado del ciclo (ANTES de farmTick) ----------
+local QF = { fase = "elegir", spawn = nil, npcPos = nil, meta = 8, aceptada = false,
+	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinMob = 0 }
+
 --// ---------- farmeo ----------
 local Farm = { spawn = nil, enemy = nil, arrived = nil, filtro = "", contar = false }
 
@@ -1031,7 +1034,7 @@ end
 local function esNuestroBoton(g)
 	local p = g
 	while p do
-		if p.Name == "KAB_v81" then return true end
+		if p.Name == "KAB_v82" then return true end
 		p = p.Parent
 	end
 	return false
@@ -1087,10 +1090,7 @@ local function seaActual()
 	return SEA
 end
 
---// ---------- ciclo ----------
-local QF = { fase = "elegir", spawn = nil, npcPos = nil, meta = 8, aceptada = false,
-	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinMob = 0 }
-
+--// ---------- ciclo de misión ----------
 local function zonaSiguiente(nivel)
 	local mejor = nil
 	for _, e in ipairs(Scan.enemies) do
@@ -1104,7 +1104,6 @@ local function zonaSiguiente(nivel)
 end
 
 local function qElegir()
-	-- 1) misión activa: farmear su mob
 	local x, y, vis, txt, mob = leerTracker(true)
 	if vis and mob ~= "" then
 		local p = posDeMob(mob)
@@ -1127,7 +1126,6 @@ local function qElegir()
 		end
 	end
 
-	-- 2) zona de mobs vivos según nivel
 	local nivel = playerLevel()
 	local zona = zonaDeNivel(nivel)
 	if zona then
@@ -1151,7 +1149,6 @@ local function qElegir()
 		return true
 	end
 
-	-- 3) respaldo: spawns estáticos
 	local mejor = nil
 	for _, s in ipairs(Scan.spawns) do
 		if not s.boss and s.level <= nivel then
@@ -2101,7 +2098,7 @@ local function construirUI()
 	mainW = math.min(560, math.max(320, math.floor(camVp.X - 16)))
 	mainH = math.min(372, math.max(240, math.floor(camVp.Y - 16)))
 
-	gui = mk("ScreenGui", { Name = "KAB_v81", ResetOnSpawn = false, IgnoreGuiInset = true,
+	gui = mk("ScreenGui", { Name = "KAB_v82", ResetOnSpawn = false, IgnoreGuiInset = true,
 		DisplayOrder = 999999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PG)
 
 	main = mk("Frame", { Size = UDim2.fromOffset(mainW, mainH), AnchorPoint = Vector2.new(0, 0),
@@ -2128,7 +2125,7 @@ local function construirUI()
 		Text = "", AutoButtonColor = false, ZIndex = 1 }, header)
 
 	mk("TextLabel", { Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(16, 0),
-		BackgroundTransparency = 1, Text = "KAB HUB v8.1", TextColor3 = COL.text,
+		BackgroundTransparency = 1, Text = "KAB HUB v8.2", TextColor3 = COL.text,
 		Font = Enum.Font.GothamBlack, TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2 }, header)
 
@@ -2574,4 +2571,4 @@ pcall(construirUI)
 if minBtn and minBtn.Parent then
 	minBtn.MouseButton1Click:Connect(function() setMinimized(not minimized) end)
 end
-status("KAB HUB v8.1 cargado")
+status("KAB HUB v8.2 cargado")
