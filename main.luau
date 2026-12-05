@@ -391,15 +391,6 @@ local function traducirMob(nombre)
 	return nil
 end
 
-local function puntajeMob(n, m)
-	if m == nil or m == "" or n == "" then return 0 end
-	if n == m then return 4 end
-	if string.sub(n, 1, #m) == m then return 3 end
-	if string.sub(m, 1, #n) == n then return 3 end
-	if string.find(n, m, 1, true) or string.find(m, n, 1, true) then return 2 end
-	return 0
-end
-
 local function filtroOk(nameN, filtro)
 	if filtro == nil or filtro == "" then return true end
 	local a = raizFrase(nameN)
@@ -808,7 +799,6 @@ local function mejorSpawnNivel(nivel)
 	return mejor
 end
 
---// spawn del mob de la mision (por nombre, aunque no este cargado)
 local function spawnDeMob(filtro)
 	if filtro == nil or filtro == "" then return nil end
 	local mejor = nil
@@ -1189,7 +1179,8 @@ local function contarBajas(hrp, filtro)
 end
 
 local QF = { fase = "elegir", spawn = nil, npc = nil, npcPos = nil, meta = 8, aceptada = false,
-	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinTracker = 0 }
+	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinTracker = 0,
+	ultimo = "", questNombre = "", questNivel = 0 }
 
 --// ---------- farmeo ----------
 local Farm = { spawn = nil, enemy = nil, arrived = nil, filtro = "", contar = false }
@@ -1414,18 +1405,21 @@ local function cargarQuests()
 		local ok, t = pcall(require, mod)
 		if ok and type(t) == "table" then
 			local vistos = {}
-			local function rec(x)
+			local function rec(x, clave)
 				if type(x) ~= "table" or vistos[x] then return end
 				vistos[x] = true
 				if type(x.Name) == "string" then
-					local lvl = x.Level or x.LevelReq or x.RequireLevel or x.Lvl or x.MinLevel or 0
-					out[#out+1] = { name = x.Name, level = tonumber(lvl) or 0 }
+					local lvl = x.Level or x.LevelReq or x.RequireLevel or x.RequiredLevel
+						or x.ReqLevel or x.MinLevel or x.Lvl or x.QuestLevel or 0
+					out[#out+1] = { name = x.Name, level = tonumber(lvl) or 0, key = clave }
 				end
 				for k, v in pairs(x) do
-					if type(v) == "table" and k ~= "Name" then rec(v) end
+					if type(v) == "table" and k ~= "Name" then
+						rec(v, (clave and (clave .. ".") or "") .. tostring(k))
+					end
 				end
 			end
-			rec(t)
+			rec(t, nil)
 		end
 	end
 	QuestCache.lista = out
@@ -1447,15 +1441,6 @@ local function questPorNombre(nombre)
 		end
 	end
 	return nil
-end
-
-local function startQuest(nombre, nivel)
-	local rem = getCommF()
-	if not rem or not nombre or nombre == "" then return false end
-	local ok = pcall(function()
-		rem:InvokeServer("StartQuest", nombre, nivel)
-	end)
-	return ok
 end
 
 --// ---------- Sea ----------
@@ -1599,8 +1584,15 @@ local function questTick()
 	end
 
 	if QF.fase == "pedir" then
-		if ahora - QF.t < 1.2 then return end
+		if ahora - QF.t < 1.5 then return end
 		QF.t = ahora
+
+		local rem = getCommF()
+		if not rem then
+			QF.intentos = QF.intentos + 1
+			status("CommF_ no encontrado · intento " .. QF.intentos)
+			return
+		end
 
 		local nombre = (QF.spawn and QF.spawn.name) or ""
 		local entrada = questPorNombre(nombre)
@@ -1611,19 +1603,56 @@ local function questTick()
 				entrada = questPorNombre(nombre)
 			end
 		end
-		if entrada then nombre = entrada.name end
+		if entrada and entrada.name then nombre = entrada.name end
+
+		local nombres = {}
+		local function pushN(n)
+			if type(n) ~= "string" or n == "" then return end
+			for _, x in ipairs(nombres) do if x == n then return end end
+			nombres[#nombres+1] = n
+		end
+		if QF.questNombre ~= "" then pushN(QF.questNombre) end
+		pushN(nombre)
+		pushN((nombre:gsub("%s+", "")))
+		if entrada and entrada.key then
+			pushN((entrada.key:gsub("%.", "")))
+			pushN(entrada.key)
+		end
 
 		local niveles = {}
-		if entrada and entrada.level and entrada.level > 0 then niveles[#niveles+1] = entrada.level end
-		if QF.spawn and QF.spawn.level and QF.spawn.level > 0 then niveles[#niveles+1] = QF.spawn.level end
-		niveles[#niveles+1] = playerLevel()
-		niveles[#niveles+1] = 1
+		local function pushL(v)
+			v = tonumber(v)
+			if not v or v <= 0 then return end
+			for _, x in ipairs(niveles) do if x == v then return end end
+			niveles[#niveles+1] = v
+		end
+		if QF.questNivel and QF.questNivel > 0 then pushL(QF.questNivel) end
+		if entrada then pushL(entrada.level) end
+		if QF.spawn and QF.spawn.level then
+			pushL(QF.spawn.level - 25)
+			pushL(QF.spawn.level)
+		end
+		pushL(playerLevel())
 
-		for _, niv in ipairs(niveles) do
-			startQuest(nombre, niv)
-			task.wait(0.4)
-			local _, _, avis = leerTracker(true)
-			if avis then break end
+		local hallado = false
+		for _, nom in ipairs(nombres) do
+			for _, niv in ipairs(niveles) do
+				task.spawn(function()
+					local ok, res = pcall(function()
+						return rem:InvokeServer("StartQuest", nom, niv)
+					end)
+					QF.ultimo = ok and ("ok " .. tostring(res)) or ("err " .. tostring(res))
+				end)
+				task.wait(0.3)
+				local _, _, avis = leerTracker(true)
+				if avis then
+					QF.questNombre = nom
+					QF.questNivel = niv
+					hallado = true
+					break
+				end
+			end
+			if hallado then break end
 		end
 
 		task.wait(0.3)
@@ -1667,9 +1696,9 @@ local function questTick()
 			QF.fase = "elegir"
 			QF.npc = nil
 			QF.npcPos = nil
-			status("No se pudo iniciar la misión · otra isla")
+			status("No se pudo iniciar · " .. tostring(QF.ultimo))
 		else
-			status(string.format("Iniciando misión %s (%d/10)", nombre, QF.intentos))
+			status(string.format("Iniciando %s (%d/10) · %s", nombre, QF.intentos, tostring(QF.ultimo)))
 		end
 		return
 	end
@@ -2850,7 +2879,7 @@ local function tick()
 		if Raid.nucleo and Raid.nucleo ~= "-" then raidTxt = raidTxt .. " · núcleo " .. Raid.nucleo end
 		if Raid.enemy then raidTxt = raidTxt .. " · " .. Raid.enemy.name end
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nEvento: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nEvento: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nQuest: %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
 			raidTxt, Eventos.nombre, State.seguro and "SI" or "no",
 			QF.fase, sp, npcN, sigTxt,
@@ -2858,6 +2887,7 @@ local function tick()
 			(mob ~= "" and mob or "-"),
 			Bajas.n, QF.meta,
 			(txt ~= "" and txt:sub(1, 30) or "-"),
+			tostring(QF.ultimo),
 			Fly.on and "activo" or "off", lastError)
 	end
 end
@@ -3254,6 +3284,7 @@ local function construirUI()
 				QF.intentos = 0
 				QF.mobFiltro = ""
 				QF.meta = 8
+				QF.ultimo = ""
 				Farm.enemy = nil
 				Farm.spawn = nil
 				Farm.filtro = ""
