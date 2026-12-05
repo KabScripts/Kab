@@ -15,9 +15,9 @@ local Remotes = RS:FindFirstChild("Remotes")
 local CommF = Remotes and Remotes:FindFirstChild("CommF_")
 
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
-	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
+	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 30 }
 
-local ALTURA_MOB = 2
+local ALTURA_MOB = 5
 local RAID_ALTURA_NUCLEO = 26
 local RAID_ALTURA_BOSS = 16
 
@@ -1145,22 +1145,29 @@ local function engage(e)
 	if not hrp or not hum or not e or not e.hrp.Parent then return end
 	ensureWeapon()
 
+	pcall(function()
+		if e.hum then
+			e.hum.PlatformStand = true
+			e.hum.Sit = true
+		end
+	end)
+
 	local cabeza = e.model:FindFirstChild("Head")
 	local base = (cabeza and cabeza:IsA("BasePart")) and cabeza.Position or e.hrp.Position
-	local punto = base + Vector3.new(0, 2, 0)
+	local punto = base + Vector3.new(0, ALTURA_MOB, 0)
 	local plano = Vector3.new(base.X - hrp.Position.X, 0, base.Z - hrp.Position.Z)
 	local distPlano = plano.Magnitude
 
 	if distPlano > 80 then
 		Combat.enRango = false
-		goTo(Vector3.new(base.X, base.Y + 6, base.Z), true)
+		goTo(Vector3.new(base.X, base.Y + ALTURA_MOB + 4, base.Z), true)
 		return
 	end
 
 	goTo(punto, true)
 
 	local d3 = (punto - hrp.Position).Magnitude
-	Combat.enRango = d3 <= 14
+	Combat.enRango = d3 <= 18
 
 	local dir = plano
 	if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
@@ -1400,7 +1407,7 @@ local function leerTracker(forzar)
 	return 0, 0, false, "", ""
 end
 
---// ---------- quests: grupo + numero ----------
+--// ---------- quests ----------
 local QuestCache = { lista = nil, at = 0 }
 
 local function getCommF()
@@ -1454,6 +1461,24 @@ local function questPorNombre(nombre)
 	return nil
 end
 
+local function questParaNivel(nivel)
+	local lista = cargarQuests()
+	local mejor = nil
+	for _, q in ipairs(lista) do
+		local sp = spawnDeMob(q.name)
+		if sp and sp.level and sp.level <= nivel then
+			if not mejor or sp.level > mejor.nivel then
+				local grupo, num = string.match(q.key or "", "^(.-)%.(%d+)$")
+				if grupo then
+					mejor = { grupo = grupo, num = tonumber(num) or 1,
+						mob = q.name, nivel = sp.level, spawn = sp }
+				end
+			end
+		end
+	end
+	return mejor
+end
+
 --// ---------- Sea ----------
 local SEA, seaAt = 0, 0
 local function seaActual()
@@ -1492,7 +1517,12 @@ end
 local function qElegir()
 	local nivel = playerLevel()
 
-	local sp = mejorSpawnNivel(nivel)
+	local q = questParaNivel(nivel)
+	local sp = q and q.spawn or nil
+
+	if not sp then
+		sp = mejorSpawnNivel(nivel)
+	end
 	if not sp then
 		IslasMalas = {}
 		sp = mejorSpawnNivel(nivel)
@@ -1513,6 +1543,8 @@ local function qElegir()
 	end
 
 	QF.spawn = sp
+	QF.questGrupo = q and q.grupo or ""
+	QF.questNum = q and q.num or 0
 	Farm.spawn = sp
 	Farm.enemy = nil
 	Farm.arrived = nil
@@ -1605,24 +1637,19 @@ local function questTick()
 			return
 		end
 
-		local nombre = (QF.spawn and QF.spawn.name) or ""
-		local entrada = questPorNombre(nombre)
-		if not entrada then
-			local sp = spawnCercaDeNPC(QF.npcPos, playerLevel())
-			if sp then
-				nombre = sp.name
-				entrada = questPorNombre(nombre)
+		local grupo, num = QF.questGrupo, QF.questNum
+		if not grupo or grupo == "" or not num or num <= 0 then
+			local nombre = (QF.spawn and QF.spawn.name) or ""
+			local entrada = questPorNombre(nombre)
+			if entrada and entrada.key then
+				local g, n = string.match(entrada.key, "^(.-)%.(%d+)$")
+				grupo, num = g, tonumber(n)
 			end
 		end
+		if not grupo or grupo == "" then
+			grupo, num = (QF.spawn and QF.spawn.name) or "", 1
+		end
 
-		local grupo, num = nil, nil
-		if entrada and entrada.key then
-			grupo, num = string.match(entrada.key, "^(.-)%.(%d+)$")
-		end
-		if not grupo then
-			grupo = nombre
-			num = 1
-		end
 		QF.questGrupo = grupo
 		QF.questNum = tonumber(num) or 1
 
@@ -1639,7 +1666,7 @@ local function questTick()
 		if avis and ay > 0 then
 			local en = mobEN(atxt)
 			local filtro = en and normalizar(en) or amob
-			if filtro == "" and nombre ~= "" then filtro = normalizar(nombre) end
+			if filtro == "" and QF.spawn then filtro = QF.spawn.nameN end
 			local sp = spawnDeMob(filtro)
 			if not sp then
 				sp = spawnCercaDeNPC(QF.npcPos, playerLevel())
@@ -1704,11 +1731,11 @@ local function questTick()
 				QF.sinAvance = ahora
 			end
 			if y > 0 and x >= y then
-				QF.fase = "elegir"
+				QF.fase = "cobrar"
 				QF.t = 0
 				Farm.contar = false
 				Combat.enRango = false
-				status("Misión completa · nueva vuelta")
+				status("Misión completa · volviendo al dador")
 				return
 			end
 		elseif ahora - QF.sinTracker > 25 then
@@ -1742,6 +1769,24 @@ local function questTick()
 		Farm.filtro = QF.mobFiltro
 		Farm.contar = true
 		farmTick()
+		return
+	end
+
+	if QF.fase == "cobrar" then
+		if not QF.npcPos then
+			QF.fase = "elegir"
+			QF.t = 0
+			return
+		end
+		local d = distanciaAlNPC(QF.npcPos, hrp)
+		if d > 10 then
+			goTo(puntoJuntoANPC(QF.npcPos, hrp), true)
+			status(string.format("Volviendo al dador · %d m", math.floor(d)))
+			return
+		end
+		QF.fase = "elegir"
+		QF.t = 0
+		status("En el dador · nueva misión")
 		return
 	end
 end
@@ -3264,6 +3309,8 @@ local function construirUI()
 				QF.mobFiltro = ""
 				QF.meta = 8
 				QF.ultimo = ""
+				QF.questGrupo = ""
+				QF.questNum = 0
 				Farm.enemy = nil
 				Farm.spawn = nil
 				Farm.filtro = ""
