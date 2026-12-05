@@ -17,7 +17,7 @@ local CommF = Remotes and Remotes:FindFirstChild("CommF_")
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 30 }
 
-local ALTURA_MOB = 5
+local ALTURA_MOB = 2
 local RAID_ALTURA_NUCLEO = 26
 local RAID_ALTURA_BOSS = 16
 
@@ -1167,7 +1167,7 @@ local function engage(e)
 	goTo(punto, true)
 
 	local d3 = (punto - hrp.Position).Magnitude
-	Combat.enRango = d3 <= 18
+	Combat.enRango = d3 <= 16
 
 	local dir = plano
 	if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
@@ -1247,18 +1247,18 @@ local function farmTick()
 		if not Farm.arrived then Farm.arrived = os.clock() end
 		if os.clock() - Farm.arrived > 12 then
 			Farm.arrived = nil
-			status("Esperando " .. (QF.mobFiltro ~= "" and QF.mobFiltro or spawn.name))
+			status("Esperando " .. (Farm.filtro ~= "" and Farm.filtro or spawn.name))
 			return
 		end
 		local g = groundAt(spawn.pos)
 		local gy = (g and g.Y > 2) and g.Y or spawn.pos.Y
-		goTo(Vector3.new(spawn.pos.X, gy + 4, spawn.pos.Z), true)
+		goTo(Vector3.new(spawn.pos.X, gy + 3, spawn.pos.Z), true)
 		status(string.format("Esperando %s · %d m", spawn.name, math.floor(dSpawn)))
 	else
 		Farm.arrived = nil
 		local g = groundAt(spawn.pos)
 		local gy = (g and g.Y > 2) and g.Y or spawn.pos.Y
-		goTo(Vector3.new(spawn.pos.X, gy + 6, spawn.pos.Z), true)
+		goTo(Vector3.new(spawn.pos.X, gy + 5, spawn.pos.Z), true)
 		status(string.format("Yendo a %s · %d m", spawn.name, math.floor(dSpawn)))
 	end
 end
@@ -1361,12 +1361,6 @@ local function mobDelTracker(texto)
 	return normalizar(n)
 end
 
-local function mobEN(texto)
-	local n = nombreMobTexto(texto)
-	if n == "" then return nil end
-	return traducirMob(n)
-end
-
 local function leerTracker(forzar)
 	if not forzar and os.clock() - PanelQ.at < 0.3 then
 		return PanelQ.x, PanelQ.y, PanelQ.vis, PanelQ.texto, PanelQ.mob
@@ -1429,7 +1423,10 @@ local function cargarQuests()
 				if type(x) ~= "table" or vistos[x] then return end
 				vistos[x] = true
 				if type(x.Name) == "string" then
-					out[#out+1] = { name = x.Name, key = clave }
+					local lvl = x.Level or x.LevelReq or x.RequireLevel or x.RequiredLevel
+						or x.ReqLevel or x.MinLevel or x.Lvl or x.QuestLevel
+						or x.LevelRequirement or x.MinLevelReq or 0
+					out[#out+1] = { name = x.Name, key = clave, level = tonumber(lvl) or 0 }
 				end
 				for k, v in pairs(x) do
 					if type(v) == "table" and k ~= "Name" then
@@ -1466,12 +1463,16 @@ local function questParaNivel(nivel)
 	local mejor = nil
 	for _, q in ipairs(lista) do
 		local sp = spawnDeMob(q.name)
-		if sp and sp.level and sp.level <= nivel then
-			if not mejor or sp.level > mejor.nivel then
-				local grupo, num = string.match(q.key or "", "^(.-)%.(%d+)$")
-				if grupo then
-					mejor = { grupo = grupo, num = tonumber(num) or 1,
-						mob = q.name, nivel = sp.level, spawn = sp }
+		if sp then
+			local req = q.level
+			if not req or req <= 0 then req = sp.level end
+			if req and req <= nivel then
+				if not mejor or req > mejor.req then
+					local grupo, num = string.match(q.key or "", "^(.-)%.(%d+)$")
+					if grupo then
+						mejor = { grupo = grupo, num = tonumber(num) or 1,
+							mob = q.name, req = req, spawn = sp }
+					end
 				end
 			end
 		end
@@ -1515,8 +1516,9 @@ local function zonaSiguiente(nivel)
 end
 
 local function qElegir()
-	local nivel = playerLevel()
+	if #Scan.spawns == 0 then pcall(refreshSpawns) end
 
+	local nivel = playerLevel()
 	local q = questParaNivel(nivel)
 	local sp = q and q.spawn or nil
 
@@ -1551,7 +1553,8 @@ local function qElegir()
 	reiniciarBajas()
 	QF.meta = 8
 	QF.aceptada = false
-	QF.mobFiltro = ""
+	QF.mobFiltro = sp.nameN
+	Farm.filtro = sp.nameN
 	QF.intentos = 0
 	QF.t = os.clock()
 	QF.prevX = 0
@@ -1661,37 +1664,22 @@ local function questTick()
 		end)
 		task.wait(0.7)
 
-		local ax, ay, avis, atxt, amob = leerTracker(true)
+		local ax, ay, avis = leerTracker(true)
 
 		if avis and ay > 0 then
-			local en = mobEN(atxt)
-			local filtro = en and normalizar(en) or amob
-			if filtro == "" and QF.spawn then filtro = QF.spawn.nameN end
-			local sp = spawnDeMob(filtro)
-			if not sp then
-				sp = spawnCercaDeNPC(QF.npcPos, playerLevel())
-				if sp then filtro = sp.nameN end
-			end
 			QF.meta = ay
 			QF.aceptada = true
-			QF.mobFiltro = filtro
-			local p = filtro ~= "" and posDeMob(filtro) or nil
-			if not p and sp then p = sp.pos end
-			if p then
-				QF.spawn = { name = (sp and sp.name) or en or amob, nameN = filtro,
-					level = (sp and sp.level) or playerLevel(), pos = p,
-					boss = false, key = "MISION|" .. filtro }
-			end
+			QF.mobFiltro = QF.spawn.nameN
 			Farm.spawn = QF.spawn
+			Farm.filtro = QF.spawn.nameN
 			reiniciarBajas()
 			Bajas.n = ax
 			QF.prevX = ax
 			QF.sinAvance = ahora
 			QF.sinTracker = ahora
 			QF.fase = "matar"
-			Farm.filtro = filtro
 			Farm.contar = true
-			status(string.format("Misión: %d/%d %s", ax, ay, filtro ~= "" and filtro or "?"))
+			status(string.format("Misión: %d/%d %s", ax, ay, QF.spawn.nameN))
 			return
 		end
 
@@ -1717,14 +1705,10 @@ local function questTick()
 			return
 		end
 
-		local x, y, vis, txt, mob = leerTracker()
+		local x, y, vis, txt = leerTracker()
 		if vis then
 			QF.sinTracker = ahora
 			QF.meta = y
-			if mob ~= "" then
-				local en = mobEN(txt)
-				QF.mobFiltro = en and normalizar(en) or mob
-			end
 			if x > Bajas.n then Bajas.n = x end
 			if x > QF.prevX then
 				QF.prevX = x
@@ -1748,21 +1732,13 @@ local function questTick()
 
 		if ahora - QF.sinAvance > 240 then
 			QF.sinAvance = ahora
-			local en = mobEN(txt)
-			if en then QF.mobFiltro = normalizar(en) end
 			local sp = spawnDeMob(QF.mobFiltro)
 			if sp and QF.spawn then
 				QF.spawn.pos = sp.pos
 				Farm.spawn = QF.spawn
 			end
-			status("Sin avance · reubicando " .. (QF.mobFiltro ~= "" and QF.mobFiltro or "objetivo"))
+			status("Sin avance · reubicando " .. QF.mobFiltro)
 			return
-		end
-
-		local p = posDeMob(QF.mobFiltro)
-		if p and QF.spawn and (p - QF.spawn.pos).Magnitude > 120 then
-			QF.spawn.pos = p
-			Farm.spawn = QF.spawn
 		end
 
 		Farm.spawn = QF.spawn
