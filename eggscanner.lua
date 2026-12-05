@@ -1,13 +1,11 @@
 --[[
-    EGG SCANNER v2.1  ·  mobile friendly
-    Escanea huevos/mascotas, extrae ingreso + rareza + imagen,
-    ordena de mayor a menor y muestra el TOP 10 del día.
+    EGG SCANNER v4.0 · EGG PREVIEW CARD
+    Escanea los huevos spawneados en el servidor, renderiza preview 3D,
+    extrae rareza + valor + mascota y los ordena de mayor a menor.
 --]]
 
-local Players           = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Lighting          = game:GetService("Lighting")
-local UIS               = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+local UIS     = game:GetService("UserInputService")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
@@ -16,25 +14,32 @@ local PG = LP:WaitForChild("PlayerGui")
 -- CONFIG
 --==============================================================
 local CONFIG = {
-    TOP_N      = 10,
-    REFRESH_SEC= 30,
-    POLL_SEC   = 0.5,
-    AUTO_OPEN  = true,      -- abre el panel al ejecutar
-    ACCENT     = Color3.fromRGB(255,186,60),
-    BG         = Color3.fromRGB(16,16,20),
-    BG2        = Color3.fromRGB(24,24,30),
-    BG3        = Color3.fromRGB(33,33,42),
-    TXT        = Color3.fromRGB(236,236,242),
-    DIM        = Color3.fromRGB(148,148,164),
+    TOP_N     = 10,
+    AUTO_OPEN = true,
+    ACCENT    = Color3.fromRGB(255,186,60),
+    BG        = Color3.fromRGB(16,16,20),
+    BG2       = Color3.fromRGB(24,24,30),
+    BG3       = Color3.fromRGB(33,33,42),
+    TXT       = Color3.fromRGB(236,236,242),
+    DIM       = Color3.fromRGB(148,148,164),
+    GREEN     = Color3.fromRGB(110,240,150),
 }
 
-local ROOTS = { workspace, ReplicatedStorage, Lighting }
+local K_EGG    = {"egg","huevo","crate","nest","spawn","nido"}
+local K_MONEY  = {"value","worth","price","income","money","cash","cost","valor","precio"}
+local K_RARITY = {"rarity","tier","grade","class","rareza"}
+local K_PET    = {"pet","mascota","creature","animal","dragon"}
+local K_IMAGE  = {"image","icon","decal","texture","photo","img"}
 
-local K_INCOME = {"income","money","cash","value","worth","earn","persecond","permin","profit","yield","revenue","payout","ganancia","dinero","genera"}
-local K_RARITY = {"rarity","tier","class","grade","rank","rareza","nivel"}
-local K_IMAGE  = {"image","icon","thumbnail","photo","img","picture","imagen","texture"}
-local K_EGG    = {"egg","huevo","crate","nest","spawn"}
-local K_PET    = {"pet","mascota","creature","animal","mob"}
+local RARITY_ORDER = {
+    comun=1, ["poco comun"]=2, raro=3, epico=4,
+    legendario=5, mitico=6, secreto=7, divino=8,
+}
+
+local RARITY_WORDS = {
+    "comun","common","poco comun","uncommon","raro","rare","epico","epic",
+    "legendario","legendary","mitico","mythic","secreto","secret","divino","divine",
+}
 
 local RC = {
     comun=Color3.fromRGB(170,170,180), ["poco comun"]=Color3.fromRGB(110,210,120),
@@ -42,6 +47,8 @@ local RC = {
     legendario=Color3.fromRGB(255,190,60), mitico=Color3.fromRGB(255,90,130),
     secreto=Color3.fromRGB(0,240,215), divino=Color3.fromRGB(255,240,160),
 }
+
+local UI, DayWatch, Scanner
 
 --==============================================================
 -- HELPERS
@@ -56,6 +63,27 @@ local function hit(name, keys)
     return false
 end
 
+local function parseMoney(v)
+    if type(v) == "number" then return v > 0 and v or nil end
+    if type(v) ~= "string" then return nil end
+    local s = v:gsub("[%$%s,]", "")
+    local num, suf = s:match("([%d%.]+)([KkMmBbTt]?)")
+    if not num then return nil end
+    local n = tonumber(num)
+    if not n then return nil end
+    local mult = ({K=1e3, M=1e6, B=1e9, T=1e12})[(suf or ""):upper()] or 1
+    return n * mult
+end
+
+local function money(n)
+    n = math.floor(n + 0.5)
+    if n >= 1e12 then return "$%.2fT":format(n/1e12) end
+    if n >= 1e9  then return "$%.2fB":format(n/1e9) end
+    if n >= 1e6  then return "$%.2fM":format(n/1e6) end
+    if n >= 1e3  then return "$%.1fK":format(n/1e3) end
+    return "$"..tostring(n)
+end
+
 local function rarityColor(r)
     if not r then return RC.comun end
     local k = low(r)
@@ -65,13 +93,21 @@ local function rarityColor(r)
     return RC.comun
 end
 
-local function money(n)
-    n = math.floor(n + 0.5)
-    if n >= 1e12 then return string.format("$%.2fT", n/1e12) end
-    if n >= 1e9  then return string.format("$%.2fB", n/1e9) end
-    if n >= 1e6  then return string.format("$%.2fM", n/1e6) end
-    if n >= 1e3  then return string.format("$%.1fK", n/1e3) end
-    return "$"..tostring(n)
+local function rarityWeight(r)
+    if not r then return 0 end
+    local k = low(r)
+    for word, w in pairs(RARITY_ORDER) do
+        if string.find(k, word, 1, true) then return w end
+    end
+    return 0
+end
+
+local function findRarityWord(text)
+    local t = low(text)
+    for _, w in ipairs(RARITY_WORDS) do
+        if string.find(t, w, 1, true) then return w end
+    end
+    return nil
 end
 
 local function assetId(v)
@@ -86,134 +122,164 @@ end
 --==============================================================
 -- SCANNER
 --==============================================================
-local Scanner = { cache = {}, entries = {}, seen = {} }
+Scanner = { eggs = {}, entries = {}, dirty = false, lastSig = "" }
 
-function Scanner:classify(inst)
-    local d = { income=nil, rarity=nil, image=nil, egg=nil }
+function Scanner:isEgg(inst)
+    if not inst:IsA("Model") then return false end
+    if hit(inst.Name, K_EGG) then return true end
+    local p = inst.Parent
+    if p and (hit(p.Name, K_EGG) or hit(p.Name, {"nest","nido","spawner"})) then return true end
+    -- Modelo con BillboardGui y algún Value dentro
+    local hasBill = false
+    for _, d in ipairs(inst:GetChildren()) do
+        if d:IsA("BillboardGui") then hasBill = true break end
+    end
+    return hasBill
+end
 
-    for _, c in ipairs(inst:GetDescendants()) do
-        local n = c.Name
-        if c:IsA("NumberValue") or c:IsA("IntValue") then
-            if not d.income and hit(n, K_INCOME) then d.income = tonumber(c.Value) end
-        elseif c:IsA("StringValue") then
-            if not d.rarity and hit(n, K_RARITY) and c.Value ~= "" then
-                d.rarity = tostring(c.Value)
-            elseif not d.image and hit(n, K_IMAGE) and c.Value ~= "" then
-                d.image = tostring(c.Value)
-            elseif not d.egg and hit(n, K_EGG) and c.Value ~= "" then
-                d.egg = tostring(c.Value)
+function Scanner:extract(model)
+    local e = {
+        model = model,
+        name  = model.Name,
+        rarity = nil,
+        value  = 0,
+        pet    = nil,
+        image  = nil,
+        raw    = {},
+    }
+
+    -- 1) Atributos del modelo
+    for k, v in pairs(model:GetAttributes()) do
+        table.insert(e.raw, k .. "=" .. tostring(v))
+        if not e.rarity and hit(k, K_RARITY) and type(v) == "string" then
+            e.rarity = v
+        elseif hit(k, K_MONEY) then
+            local n = parseMoney(v)
+            if n and n > e.value then e.value = n end
+        elseif not e.pet and hit(k, K_PET) and type(v) == "string" and #v < 45 then
+            e.pet = v
+        end
+    end
+
+    -- 2) Hijos y descendientes
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:IsA("ValueBase") then
+            local n = d.Name
+            if d:IsA("StringValue") then
+                table.insert(e.raw, n .. "=" .. tostring(d.Value))
+                if not e.rarity and hit(n, K_RARITY) then
+                    e.rarity = tostring(d.Value)
+                elseif not e.pet and hit(n, K_PET) and #tostring(d.Value) < 45 then
+                    e.pet = tostring(d.Value)
+                elseif hit(n, K_MONEY) then
+                    local v = parseMoney(d.Value)
+                    if v and v > e.value then e.value = v end
+                end
+            else
+                if hit(n, K_MONEY) then
+                    local v = parseMoney(d.Value)
+                    if v and v > e.value then e.value = v end
+                end
             end
-        elseif c:IsA("Decal") or c:IsA("Texture") then
-            if not d.image and c.Texture ~= "" then d.image = c.Texture end
-        end
-    end
-
-    for k, v in pairs(inst:GetAttributes()) do
-        if not d.income and hit(k, K_INCOME) and tonumber(v) then
-            d.income = tonumber(v)
-        elseif not d.rarity and hit(k, K_RARITY) and type(v) == "string" and v ~= "" then
-            d.rarity = v
-        elseif not d.image and hit(k, K_IMAGE) and type(v) == "string" and v ~= "" then
-            d.image = v
-        elseif not d.egg and hit(k, K_EGG) and type(v) == "string" and v ~= "" then
-            d.egg = v
-        end
-    end
-    return d
-end
-
-function Scanner:isCandidate(inst)
-    if not (inst:IsA("Model") or inst:IsA("Folder")) then return false end
-    if hit(inst.Name, K_EGG) or hit(inst.Name, K_PET) then return true end
-    for _, c in ipairs(inst:GetChildren()) do
-        if c:IsA("ValueBase") and (hit(c.Name, K_INCOME) or hit(c.Name, K_RARITY)) then
-            return true
-        end
-    end
-    for k in pairs(inst:GetAttributes()) do
-        if hit(k, K_INCOME) or hit(k, K_RARITY) then return true end
-    end
-    return false
-end
-
-function Scanner:scanRoot(root)
-    local ok, desc = pcall(function() return root:GetDescendants() end)
-    if not ok then return end
-    for _, inst in ipairs(desc) do
-        if not self.seen[inst] and self:isCandidate(inst) then
-            self.seen[inst] = true
-            local data = self:classify(inst)
-            if data.income and data.income > 0 then
-                local isEgg = hit(inst.Name, K_EGG)
-                self.cache[inst] = {
-                    model  = inst,
-                    pet    = inst.Name,
-                    egg    = data.egg or (isEgg and inst.Name or "Servidor"),
-                    kind   = isEgg and "Huevo" or "Mascota",
-                    rarity = data.rarity or "Común",
-                    income = data.income,
-                    image  = data.image,
-                }
+        elseif d:IsA("Decal") or d:IsA("Texture") then
+            if not e.image and d.Texture ~= "" then e.image = d.Texture end
+        elseif d:IsA("BillboardGui") then
+            for _, t in ipairs(d:GetDescendants()) do
+                if t:IsA("TextLabel") and t.Text ~= "" then
+                    local txt = t.Text
+                    table.insert(e.raw, "text=" .. txt)
+                    local v = txt:match("%$%s*([%d%.]+)%s*([KkMmBb]?)")
+                    if v then
+                        local n = parseMoney(v .. (txt:match("%$%s*[%d%.]+%s*([KkMmBb])") or ""))
+                        if n and n > e.value then e.value = n end
+                    end
+                    if not e.rarity then
+                        local rw = findRarityWord(txt)
+                        if rw then e.rarity = rw end
+                    end
+                    if not e.pet and #txt < 40 and not txt:match("%$") then
+                        e.pet = txt
+                    end
+                end
             end
         end
     end
+
+    -- 3) Nombre legible
+    if e.name:match("^[%w_]+$") and #e.name > 18 then
+        e.name = e.pet or e.name
+    end
+    e.name   = e.name:gsub("_", " ")
+    e.rarity = e.rarity or "Común"
+
+    return e
 end
 
-function Scanner:fullScan()
-    self.cache = {}
-    self.seen  = {}
-    for _, root in ipairs(ROOTS) do
-        self:scanRoot(root)
+function Scanner:scan()
+    self.eggs = {}
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if self:isEgg(inst) then
+            local ok, e = pcall(function() return self:extract(inst) end)
+            if ok and e then
+                self.eggs[e.model] = e
+            end
+        end
     end
     self:rebuild()
 end
 
 function Scanner:rebuild()
-    local list, map = {}, {}
-    for _, e in pairs(self.cache) do
-        local key = low(e.pet) .. "|" .. low(e.egg)
-        if not map[key] or e.income > map[key].income then map[key] = e end
+    local list = {}
+    for _, e in pairs(self.eggs) do table.insert(list, e) end
+
+    table.sort(list, function(a, b)
+        if a.value ~= b.value then return a.value > b.value end
+        return rarityWeight(a.rarity) > rarityWeight(b.rarity)
+    end)
+
+    local sig = ""
+    for i = 1, math.min(#list, 30) do
+        sig = sig .. list[i].name .. ":" .. list[i].value .. ";"
     end
-    for _, e in pairs(map) do table.insert(list, e) end
-    table.sort(list, function(a, b) return a.income > b.income end)
-    self.entries = list
-    if UI and UI.refresh then UI.refresh() end
+    if sig ~= self.lastSig then
+        self.lastSig = sig
+        self.entries = list
+        if UI and UI.refresh then UI.refresh() end
+    else
+        self.entries = list
+    end
 end
 
 function Scanner:watch()
-    for _, root in ipairs(ROOTS) do
-        root.DescendantAdded:Connect(function(d)
-            task.delay(0.4, function()
-                if d.Parent and not Scanner.seen[d] and Scanner:isCandidate(d) then
-                    Scanner.seen[d] = true
-                    local data = Scanner:classify(d)
-                    if data.income and data.income > 0 then
-                        Scanner.cache[d] = {
-                            model=d, pet=d.Name,
-                            egg = data.egg or "Servidor",
-                            kind = hit(d.Name, K_EGG) and "Huevo" or "Mascota",
-                            rarity = data.rarity or "Común",
-                            income = data.income, image = data.image,
-                        }
-                        Scanner:rebuild()
-                    end
-                end
-            end)
+    local pending = false
+    local function schedule()
+        if pending then return end
+        pending = true
+        task.delay(0.4, function()
+            pending = false
+            pcall(function() Scanner:scan() end)
         end)
     end
 
+    workspace.DescendantAdded:Connect(function(d)
+        if d:IsA("Model") then schedule() end
+    end)
+    workspace.DescendantRemoving:Connect(function(d)
+        if d:IsA("Model") then schedule() end
+    end)
+
     task.spawn(function()
         while true do
-            task.wait(CONFIG.REFRESH_SEC)
-            Scanner:fullScan()
+            task.wait(15)
+            pcall(function() Scanner:scan() end)
         end
     end)
 end
 
 --==============================================================
--- DETECCIÓN DEL DÍA  (acepta "1:51", "1 minutos 51 segundos", "1m 51s")
+-- DÍA
 --==============================================================
-local DayWatch = { last = nil, day = 1 }
+DayWatch = { last = nil, day = 1 }
 
 local function parseTimer(text)
     local t = low(text)
@@ -228,25 +294,21 @@ local function parseTimer(text)
     return nil
 end
 
-function DayWatch:find()
-    for _, o in ipairs(PG:GetDescendants()) do
-        if o:IsA("TextLabel") and o.Visible and #o.Text < 40 then
-            local v = parseTimer(o.Text)
-            if v and v > 0 and v <= 3600 then return o, v end
-        end
-    end
-    return nil
-end
-
 function DayWatch:start()
     task.spawn(function()
         while true do
-            task.wait(CONFIG.POLL_SEC)
-            local label, val = self:find()
-            if label then
+            task.wait(0.5)
+            local found, val
+            for _, o in ipairs(PG:GetDescendants()) do
+                if o:IsA("TextLabel") and o.Visible and #o.Text < 40 then
+                    local v = parseTimer(o.Text)
+                    if v and v > 0 and v <= 3600 then found, val = o, v break end
+                end
+            end
+            if found then
                 if self.last and val > self.last + 5 then
                     self.day += 1
-                    Scanner:fullScan()
+                    pcall(function() Scanner:scan() end)
                 end
                 self.last = val
             else
@@ -259,12 +321,36 @@ end
 --==============================================================
 -- UI
 --==============================================================
-local UI = { open = false, tab = "top" }
+UI = { open = false, tab = "top" }
 
 local function mk(class, props)
     local o = Instance.new(class)
     for k, v in pairs(props) do o[k] = v end
     return o
+end
+
+local function preview(model, holder)
+    local vp = mk("ViewportFrame", {
+        Parent = holder, Size = UDim2.fromScale(1,1),
+        BackgroundTransparency = 1,
+        Ambient = Color3.fromRGB(190,190,200),
+        LightColor = Color3.fromRGB(255,255,255),
+        LightDirection = Vector3.new(-1,-1,-1),
+    })
+    local ok, clone = pcall(function() return model:Clone() end)
+    if not ok or not clone then return end
+    clone.Parent = vp
+    local okBox, cf, size = pcall(function() return clone:GetBoundingBox() end)
+    if okBox and size then
+        local cam = mk("Camera", {Parent = vp, FieldOfView = 32})
+        vp.CurrentCamera = cam
+        local maxDim = math.max(size.X, size.Y, size.Z, 1)
+        local dist = maxDim * 2.6 + 2
+        cam.CFrame = CFrame.lookAt(
+            cf.Position + Vector3.new(dist*0.65, dist*0.45, dist*0.85),
+            cf.Position
+        )
+    end
 end
 
 function UI.build()
@@ -279,29 +365,25 @@ function UI.build()
     gui.Parent = PG
 
     local cam = workspace.CurrentCamera
-    local vx = (cam and cam.ViewportSize.X > 0) and cam.ViewportSize.X or 800
-    local vy = (cam and cam.ViewportSize.Y > 0) and cam.ViewportSize.Y or 600
-
+    local vx = (cam and cam.ViewportSize.X > 100) and cam.ViewportSize.X or 800
+    local vy = (cam and cam.ViewportSize.Y > 100) and cam.ViewportSize.Y or 600
     local w = math.min(430, vx - 60)
     local h = math.min(560, vy - 60)
 
-    -- Botón flotante
     local btn = mk("TextButton", {
         Parent = gui, Size = UDim2.fromOffset(62,62),
-        Position = UDim2.new(1, -80, 0.5, 40),
+        Position = UDim2.new(1,-80,0.5,40),
         BackgroundColor3 = Color3.fromRGB(22,22,26),
         Text = "🥚", TextSize = 27, BorderSizePixel = 0,
         AutoButtonColor = true, Font = Enum.Font.GothamBlack,
-        Active = true, Selectable = true, ZIndex = 50,
+        Active = true, ZIndex = 50,
     })
     mk("UICorner", {CornerRadius = UDim.new(1,0), Parent = btn})
     mk("UIStroke", {Color = CONFIG.ACCENT, Thickness = 2, Parent = btn})
 
-    -- Panel
     local panel = mk("Frame", {
         Parent = gui, Size = UDim2.fromOffset(w,h),
-        Position = UDim2.new(0.5,0,0.5,0),
-        AnchorPoint = Vector2.new(0.5,0.5),
+        Position = UDim2.new(0.5,0,0.5,0), AnchorPoint = Vector2.new(0.5,0.5),
         BackgroundColor3 = CONFIG.BG, BorderSizePixel = 0,
         Visible = CONFIG.AUTO_OPEN, ZIndex = 10,
     })
@@ -309,13 +391,12 @@ function UI.build()
     mk("UIStroke", {Color = Color3.fromRGB(58,58,68), Thickness = 1, Parent = panel})
     UI.open = CONFIG.AUTO_OPEN
 
-    -- Header
     mk("TextLabel", {
         Parent = panel, Size = UDim2.new(1,-70,0,50),
-        Position = UDim2.fromOffset(16,0), BackgroundTransparency = 1,
-        Text = "🥚  EGG SCANNER", TextColor3 = CONFIG.ACCENT,
+        Position = UDim2.fromOffset(16,0), BackgroundTransparency = 1, ZIndex = 11,
+        Text = "🥚  EGG PREVIEW", TextColor3 = CONFIG.ACCENT,
         Font = Enum.Font.GothamBlack, TextSize = 18,
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
     })
     mk("Frame", {
         Parent = panel, Size = UDim2.new(1,-32,0,2),
@@ -333,16 +414,16 @@ function UI.build()
     })
     mk("UICorner", {CornerRadius = UDim.new(0,9), Parent = close})
 
-    -- Tabs
     local tabs = mk("Frame", {
         Parent = panel, Size = UDim2.new(1,-32,0,36),
         Position = UDim2.fromOffset(16,58), BackgroundTransparency = 1, ZIndex = 11,
     })
     mk("UIListLayout", {Parent = tabs, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0,7)})
 
-    local function tabBtn(text, width)
+    local halfW = math.max(80, math.floor((w - 32 - 7 - 44 - 44) / 2))
+    local function tabBtn(text)
         local b = mk("TextButton", {
-            Parent = tabs, Size = UDim2.fromOffset(width,36),
+            Parent = tabs, Size = UDim2.fromOffset(halfW,36),
             BackgroundColor3 = Color3.fromRGB(32,32,38),
             Text = text, TextColor3 = Color3.fromRGB(200,200,205),
             Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0,
@@ -352,10 +433,11 @@ function UI.build()
         return b
     end
 
-    local tTop = tabBtn("TOP 10 HOY", math.floor((w-32-7-44)/2))
-    local tAll = tabBtn("CATÁLOGO", math.floor((w-32-7-44)/2))
+    local tTop = tabBtn("TOP 10")
+    local tAll = tabBtn("TODOS")
+
     local tRef = mk("TextButton", {
-        Parent = tabs, Size = UDim2.fromOffset(44,36),
+        Parent = tabs, Size = UDim2.fromOffset(40,36),
         BackgroundColor3 = Color3.fromRGB(32,32,38),
         Text = "⟳", TextColor3 = CONFIG.ACCENT,
         Font = Enum.Font.GothamBold, TextSize = 17, BorderSizePixel = 0,
@@ -363,24 +445,18 @@ function UI.build()
     })
     mk("UICorner", {CornerRadius = UDim.new(0,8), Parent = tRef})
 
-    -- Buscador
-    local search = mk("TextBox", {
-        Parent = panel, Size = UDim2.new(1,-32,0,32),
-        Position = UDim2.fromOffset(16,100),
-        BackgroundColor3 = Color3.fromRGB(28,28,34),
-        Text = "", PlaceholderText = "Buscar mascota o huevo...",
-        PlaceholderColor3 = Color3.fromRGB(110,110,120),
-        TextColor3 = CONFIG.TXT, Font = Enum.Font.Gotham, TextSize = 13,
-        BorderSizePixel = 0, ClearTextOnFocus = false, ZIndex = 12,
-        TextXAlignment = Enum.TextXAlignment.Left,
+    local tDump = mk("TextButton", {
+        Parent = tabs, Size = UDim2.fromOffset(40,36),
+        BackgroundColor3 = Color3.fromRGB(32,32,38),
+        Text = "🐞", TextColor3 = Color3.fromRGB(200,200,205),
+        Font = Enum.Font.GothamBold, TextSize = 15, BorderSizePixel = 0,
+        Active = true, ZIndex = 12,
     })
-    mk("UICorner", {CornerRadius = UDim.new(0,8), Parent = search})
-    mk("UIPadding", {PaddingLeft = UDim.new(0,10), Parent = search})
+    mk("UICorner", {CornerRadius = UDim.new(0,8), Parent = tDump})
 
-    -- Lista
     local scroll = mk("ScrollingFrame", {
-        Parent = panel, Size = UDim2.new(1,-32,1,-182),
-        Position = UDim2.fromOffset(16,140),
+        Parent = panel, Size = UDim2.new(1,-32,1,-146),
+        Position = UDim2.fromOffset(16,104),
         BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 11,
         ScrollBarThickness = 4, CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -391,140 +467,126 @@ function UI.build()
     local footer = mk("TextLabel", {
         Parent = panel, Size = UDim2.new(1,-32,0,18),
         Position = UDim2.new(0,16,1,-24), BackgroundTransparency = 1,
-        Text = "Escaneando...", TextColor3 = CONFIG.DIM,
+        Text = "Escaneando huevos...", TextColor3 = CONFIG.DIM,
         Font = Enum.Font.Gotham, TextSize = 11, ZIndex = 12,
         TextXAlignment = Enum.TextXAlignment.Left,
     })
 
-    UI.scroll, UI.footer, UI.search = scroll, footer, search
+    UI.scroll, UI.footer = scroll, footer
 
-    -- FILA
-    function UI.row(entry, i)
-        local row = mk("Frame", {
-            Parent = scroll, Size = UDim2.new(1,-8,0,62),
+    -- TARJETA
+    function UI.card(e, i)
+        local card = mk("Frame", {
+            Parent = scroll, Size = UDim2.new(1,-8,0,72),
             BackgroundColor3 = i % 2 == 0 and CONFIG.BG3 or CONFIG.BG2,
             BorderSizePixel = 0, ZIndex = 12,
         })
-        mk("UICorner", {CornerRadius = UDim.new(0,10), Parent = row})
-        mk("UIStroke", {Color = rarityColor(entry.rarity), Thickness = 1.4, Transparency = 0.45, Parent = row})
+        mk("UICorner", {CornerRadius = UDim.new(0,10), Parent = card})
+        mk("UIStroke", {Color = rarityColor(e.rarity), Thickness = 1.4, Transparency = 0.4, Parent = card})
 
         mk("TextLabel", {
-            Parent = row, Size = UDim2.fromOffset(30,62), BackgroundTransparency = 1,
-            Text = "#"..i, ZIndex = 13,
+            Parent = card, Size = UDim2.fromOffset(26,72), BackgroundTransparency = 1, ZIndex = 13,
+            Text = "#"..i,
             TextColor3 = i <= 3 and CONFIG.ACCENT or Color3.fromRGB(135,135,145),
-            Font = Enum.Font.GothamBlack, TextSize = i <= 3 and 16 or 12,
+            Font = Enum.Font.GothamBlack, TextSize = i <= 3 and 15 or 11,
         })
 
         local holder = mk("Frame", {
-            Parent = row, Size = UDim2.fromOffset(46,46),
-            Position = UDim2.fromOffset(32,8),
+            Parent = card, Size = UDim2.fromOffset(58,58),
+            Position = UDim2.fromOffset(28,7),
             BackgroundColor3 = Color3.fromRGB(40,40,48),
             BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 13,
         })
         mk("UICorner", {CornerRadius = UDim.new(0,8), Parent = holder})
 
-        local id = assetId(entry.image)
-        if id > 0 then
-            mk("ImageLabel", {
-                Parent = holder, Size = UDim2.fromScale(1,1),
-                BackgroundTransparency = 1, ZIndex = 14,
-                Image = "rbxthumb://type=Asset&id="..id.."&w=150&h=150",
-                ScaleType = Enum.ScaleType.Fit,
-            })
+        if e.model and e.model.Parent then
+            preview(e.model, holder)
         else
             mk("TextLabel", {
                 Parent = holder, Size = UDim2.fromScale(1,1),
                 BackgroundTransparency = 1, Text = "?",
                 TextColor3 = CONFIG.DIM, Font = Enum.Font.GothamBlack,
-                TextSize = 18, ZIndex = 14,
+                TextSize = 20, ZIndex = 14,
             })
         end
 
-        local info = mk("Frame", {
-            Parent = row, Size = UDim2.new(1,-216,1,0),
-            Position = UDim2.fromOffset(86,0), BackgroundTransparency = 1, ZIndex = 13,
-        })
         mk("TextLabel", {
-            Parent = info, Size = UDim2.new(1,0,0,19),
-            Position = UDim2.fromOffset(0,8), BackgroundTransparency = 1, ZIndex = 14,
-            Text = entry.pet, TextTruncate = Enum.TextTruncate.AtEnd,
+            Parent = card, Size = UDim2.new(1,-190,0,19),
+            Position = UDim2.fromOffset(94,7), BackgroundTransparency = 1, ZIndex = 13,
+            Text = e.name, TextTruncate = Enum.TextTruncate.AtEnd,
             TextColor3 = CONFIG.TXT, Font = Enum.Font.GothamBold, TextSize = 13,
             TextXAlignment = Enum.TextXAlignment.Left,
         })
+
         mk("TextLabel", {
-            Parent = info, Size = UDim2.new(1,0,0,15),
-            Position = UDim2.fromOffset(0,27), BackgroundTransparency = 1, ZIndex = 14,
-            Text = entry.egg, TextTruncate = Enum.TextTruncate.AtEnd,
+            Parent = card, Size = UDim2.new(1,-190,0,15),
+            Position = UDim2.fromOffset(94,26), BackgroundTransparency = 1, ZIndex = 13,
+            Text = e.pet and ("Mascota: " .. e.pet) or "Mascota: —",
+            TextTruncate = Enum.TextTruncate.AtEnd,
             TextColor3 = Color3.fromRGB(125,125,135), Font = Enum.Font.Gotham,
             TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
         })
 
         local pill = mk("Frame", {
-            Parent = info, Size = UDim2.fromOffset(92,17),
-            Position = UDim2.fromOffset(0,44),
-            BackgroundColor3 = rarityColor(entry.rarity),
+            Parent = card, Size = UDim2.fromOffset(92,17),
+            Position = UDim2.fromOffset(94,45),
+            BackgroundColor3 = rarityColor(e.rarity),
             BackgroundTransparency = 0.78, BorderSizePixel = 0, ZIndex = 14,
         })
         mk("UICorner", {CornerRadius = UDim.new(1,0), Parent = pill})
         mk("TextLabel", {
-            Parent = pill, Size = UDim2.fromScale(1,1),
-            BackgroundTransparency = 1, Text = entry.rarity,
-            TextColor3 = rarityColor(entry.rarity),
-            Font = Enum.Font.GothamBold, TextSize = 10, ZIndex = 15,
+            Parent = pill, Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, ZIndex = 15,
+            Text = e.rarity, TextColor3 = rarityColor(e.rarity),
+            Font = Enum.Font.GothamBold, TextSize = 10,
         })
 
         mk("TextLabel", {
-            Parent = row, Size = UDim2.fromOffset(92,62),
-            Position = UDim2.new(1,-96,0,0), BackgroundTransparency = 1, ZIndex = 13,
-            Text = money(entry.income),
-            TextColor3 = Color3.fromRGB(110,240,150),
+            Parent = card, Size = UDim2.fromOffset(96,72),
+            Position = UDim2.new(1,-100,0,0), BackgroundTransparency = 1, ZIndex = 13,
+            Text = e.value > 0 and money(e.value) or "—",
+            TextColor3 = e.value > 0 and CONFIG.GREEN or CONFIG.DIM,
             Font = Enum.Font.GothamBlack, TextSize = 14,
             TextXAlignment = Enum.TextXAlignment.Right,
         })
     end
 
-    -- REFRESH
     function UI.refresh()
         for _, c in ipairs(scroll:GetChildren()) do
             if c:IsA("Frame") then c:Destroy() end
         end
 
         local list = Scanner.entries or {}
-        local f = low(UI.search.Text)
-        local shown = {}
-
-        for _, e in ipairs(list) do
-            if f == "" or string.find(low(e.pet), f, 1, true) or string.find(low(e.egg), f, 1, true) then
-                table.insert(shown, e)
-            end
-        end
-
         if UI.tab == "top" then
             local cut = {}
-            for i = 1, math.min(CONFIG.TOP_N, #shown) do cut[i] = shown[i] end
-            shown = cut
+            for i = 1, math.min(CONFIG.TOP_N, #list) do cut[i] = list[i] end
+            list = cut
         end
 
-        if #shown == 0 then
-            local msg = mk("TextLabel", {
-                Parent = scroll, Size = UDim2.new(1,-8,0,120),
+        if #list == 0 then
+            local box = mk("Frame", {
+                Parent = scroll, Size = UDim2.new(1,-8,0,130),
                 BackgroundColor3 = CONFIG.BG2, BorderSizePixel = 0, ZIndex = 12,
-                Text = "Sin datos de ingresos en este servidor.\nEl juego no replica los valores al cliente.",
+            })
+            mk("UICorner", {CornerRadius = UDim.new(0,10), Parent = box})
+            mk("TextLabel", {
+                Parent = box, Size = UDim2.new(1,-20,1,-20),
+                Position = UDim2.fromOffset(10,10), BackgroundTransparency = 1, ZIndex = 13,
+                Text = "No hay huevos en el servidor ahora mismo.\n\n"
+                    .. "Espera a que aparezca uno, o pulsa 🐞 para volcar la estructura "
+                    .. "de los modelos y ajustar el escáner.",
                 TextWrapped = true, TextColor3 = CONFIG.DIM,
                 Font = Enum.Font.Gotham, TextSize = 12,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Top,
             })
-            mk("UICorner", {CornerRadius = UDim.new(0,10), Parent = msg})
         else
-            for i, e in ipairs(shown) do UI.row(e, i) end
+            for i, e in ipairs(list) do UI.card(e, i) end
         end
 
-        footer.Text = string.format(
-            "Día %d · %d items · %d mostrados · %s",
-            DayWatch.day, #list, #shown, os.date("%H:%M:%S")
-        )
+        footer.Text = string.format("Día %d · %d huevos · %s",
+            DayWatch.day, #(Scanner.entries or {}), os.date("%H:%M:%S"))
     end
 
-    -- EVENTOS (Activated funciona con mouse y con toque)
     local lastTap = 0
     local function togglePanel()
         local now = os.clock()
@@ -535,13 +597,34 @@ function UI.build()
     end
 
     btn.Activated:Connect(togglePanel)
-    btn.MouseButton1Click:Connect(function() end)  -- evita conflicto
-    close.Activated:Connect(function()
-        UI.open = false
-        panel.Visible = false
+    close.Activated:Connect(function() UI.open = false; panel.Visible = false end)
+
+    tRef.Activated:Connect(function() pcall(function() Scanner:scan() end) end)
+
+    tDump.Activated:Connect(function()
+        local n = 0
+        print("========== DUMP EGG MODELS ==========")
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if Scanner:isEgg(inst) then
+                n += 1
+                print("--- " .. inst:GetFullName())
+                for k, v in pairs(inst:GetAttributes()) do
+                    print("   attr " .. k .. " = " .. tostring(v))
+                end
+                for _, d in ipairs(inst:GetDescendants()) do
+                    local line = "   " .. d.ClassName .. " [" .. d.Name .. "]"
+                    if d:IsA("ValueBase") then line = line .. " = " .. tostring(d.Value) end
+                    if d:IsA("TextLabel") then line = line .. " text = " .. tostring(d.Text) end
+                    if d:IsA("Decal") or d:IsA("Texture") then line = line .. " img = " .. tostring(d.Texture) end
+                    print(line)
+                end
+                if n >= 3 then break end
+            end
+        end
+        if n == 0 then print("No se encontraron modelos tipo huevo.") end
+        print("========== FIN DUMP ==========")
+        footer.Text = "Dump enviado a la consola (" .. n .. " huevos)"
     end)
-    tRef.Activated:Connect(function() Scanner:fullScan() end)
-    search:GetPropertyChangedSignal("Text"):Connect(function() UI.refresh() end)
 
     local function setTab(name, on, off)
         UI.tab = name
@@ -554,7 +637,6 @@ function UI.build()
     tTop.Activated:Connect(function() setTab("top", tTop, tAll) end)
     tAll.Activated:Connect(function() setTab("all", tAll, tTop) end)
 
-    -- Arrastrar con el dedo
     local dragging, startPos, startInput = false, nil, nil
     panel.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch
@@ -585,7 +667,8 @@ end
 -- INIT
 --==============================================================
 UI.build()
-Scanner:fullScan()
+pcall(function() Scanner:scan() end)
 Scanner:watch()
 DayWatch:start()
-print("[EggScanner v2.1] Activo")
+
+print("[EggScanner v4.0] Egg Preview activo")
