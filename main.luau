@@ -17,7 +17,7 @@ local CommF = Remotes and Remotes:FindFirstChild("CommF_")
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 30 }
 
-local ALTURA_MOB = 2
+local ALTURA_MOB = 8
 local RAID_ALTURA_NUCLEO = 26
 local RAID_ALTURA_BOSS = 16
 
@@ -1167,7 +1167,7 @@ local function engage(e)
 	goTo(punto, true)
 
 	local d3 = (punto - hrp.Position).Magnitude
-	Combat.enRango = d3 <= 16
+	Combat.enRango = d3 <= 22
 
 	local dir = plano
 	if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
@@ -1200,7 +1200,7 @@ end
 
 local QF = { fase = "elegir", spawn = nil, npc = nil, npcPos = nil, meta = 8, aceptada = false,
 	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinTracker = 0,
-	ultimo = "", questGrupo = "", questNum = 0 }
+	ultimo = "", questGrupo = "", questNum = 0, nivelElegido = 0 }
 
 --// ---------- farmeo ----------
 local Farm = { spawn = nil, enemy = nil, arrived = nil, filtro = "", contar = false }
@@ -1545,6 +1545,7 @@ local function qElegir()
 	end
 
 	QF.spawn = sp
+	QF.nivelElegido = nivel
 	QF.questGrupo = q and q.grupo or ""
 	QF.questNum = q and q.num or 0
 	Farm.spawn = sp
@@ -1722,12 +1723,22 @@ local function questTick()
 				status("Misión completa · volviendo al dador")
 				return
 			end
-		elseif ahora - QF.sinTracker > 25 then
-			QF.fase = "elegir"
-			Farm.contar = false
-			Combat.enRango = false
-			status("La misión desapareció · nueva vuelta")
-			return
+		else
+			if QF.meta > 0 and (Bajas.n >= QF.meta or QF.prevX >= QF.meta) then
+				QF.fase = "cobrar"
+				QF.t = 0
+				Farm.contar = false
+				Combat.enRango = false
+				status("Misión completa · volviendo al dador")
+				return
+			end
+			if ahora - QF.sinTracker > 10 then
+				QF.fase = "elegir"
+				Farm.contar = false
+				Combat.enRango = false
+				status("La misión desapareció · nueva vuelta")
+				return
+			end
 		end
 
 		if ahora - QF.sinAvance > 240 then
@@ -1749,10 +1760,16 @@ local function questTick()
 	end
 
 	if QF.fase == "cobrar" then
-		if not QF.npcPos then
-			QF.fase = "elegir"
-			QF.t = 0
-			return
+		if not QF.npcPos or not QF.npc or not QF.npc.model.Parent then
+			local q = npcCerca(QF.spawn.pos, 1200)
+			if q then
+				QF.npc = q
+				QF.npcPos = q.pos
+			else
+				QF.fase = "elegir"
+				QF.t = 0
+				return
+			end
 		end
 		local d = distanciaAlNPC(QF.npcPos, hrp)
 		if d > 10 then
@@ -1760,7 +1777,11 @@ local function questTick()
 			status(string.format("Volviendo al dador · %d m", math.floor(d)))
 			return
 		end
-		QF.fase = "elegir"
+		if playerLevel() > (QF.nivelElegido or 0) then
+			QF.fase = "elegir"
+		else
+			QF.fase = "pedir"
+		end
 		QF.t = 0
 		status("En el dador · nueva misión")
 		return
@@ -2916,6 +2937,7 @@ LP.CharacterAdded:Connect(function()
 	QF.aceptada = false
 	QF.intentos = 0
 	QF.mobFiltro = ""
+	QF.nivelElegido = 0
 	Farm.enemy = nil
 	Farm.spawn = nil
 	Farm.filtro = ""
@@ -3287,6 +3309,7 @@ local function construirUI()
 				QF.ultimo = ""
 				QF.questGrupo = ""
 				QF.questNum = 0
+				QF.nivelElegido = 0
 				Farm.enemy = nil
 				Farm.spawn = nil
 				Farm.filtro = ""
