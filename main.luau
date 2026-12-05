@@ -673,6 +673,7 @@ RunService.RenderStepped:Connect(function(dt)
 		Atasco.n = 0
 	end
 end)
+
 --// ---------- escaneo ----------
 local CARPETAS_NPC = { "NPCs", "Npcs", "NPC", "Npc" }
 
@@ -812,6 +813,20 @@ local function spawnDeMob(filtro)
 		if not s.boss and filtroOk(s.nameN, filtro) then
 			if not mejor or (s.level or 0) > (mejor.level or 0) then
 				mejor = s
+			end
+		end
+	end
+	return mejor
+end
+
+local function spawnCercaDeNPC(npcPos, nivel)
+	if not npcPos then return nil end
+	local mejor, mejorD = nil, math.huge
+	for _, s in ipairs(Scan.spawns) do
+		if not s.boss and s.level and s.level <= (nivel or 99999) then
+			local d = (s.pos - npcPos).Magnitude
+			if d < 900 and d < mejorD then
+				mejor, mejorD = s, d
 			end
 		end
 	end
@@ -1124,21 +1139,22 @@ local function engage(e)
 	if not hrp or not hum or not e or not e.hrp.Parent then return end
 	ensureWeapon()
 
-	local objetivo = e.hrp.Position
-	local punto = Vector3.new(objetivo.X, objetivo.Y + ALTURA_MOB, objetivo.Z)
-	local plano = Vector3.new(objetivo.X - hrp.Position.X, 0, objetivo.Z - hrp.Position.Z)
+	local cabeza = e.model:FindFirstChild("Head")
+	local base = (cabeza and cabeza:IsA("BasePart")) and cabeza.Position or e.hrp.Position
+	local punto = base + Vector3.new(0, 3, 0)
+	local plano = Vector3.new(base.X - hrp.Position.X, 0, base.Z - hrp.Position.Z)
 	local distPlano = plano.Magnitude
 
-	if distPlano > 70 then
+	if distPlano > 80 then
 		Combat.enRango = false
-		goTo(Vector3.new(objetivo.X, objetivo.Y + 12, objetivo.Z), true)
+		goTo(Vector3.new(base.X, base.Y + 8, base.Z), true)
 		return
 	end
 
 	goTo(punto, true)
 
 	local d3 = (punto - hrp.Position).Magnitude
-	Combat.enRango = d3 <= 14
+	Combat.enRango = d3 <= 16
 
 	local dir = plano
 	if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
@@ -1220,11 +1236,15 @@ local function farmTick()
 			status("Esperando " .. (QF.mobFiltro ~= "" and QF.mobFiltro or spawn.name))
 			return
 		end
-		goTo(spawn.pos + Vector3.new(0, 12, 0), true)
+		local g = groundAt(spawn.pos)
+		local gy = (g and g.Y > 2) and g.Y or spawn.pos.Y
+		goTo(Vector3.new(spawn.pos.X, gy + 6, spawn.pos.Z), true)
 		status(string.format("Esperando %s · %d m", spawn.name, math.floor(dSpawn)))
 	else
 		Farm.arrived = nil
-		goTo(spawn.pos + Vector3.new(0, 15, 0), true)
+		local g = groundAt(spawn.pos)
+		local gy = (g and g.Y > 2) and g.Y or spawn.pos.Y
+		goTo(Vector3.new(spawn.pos.X, gy + 8, spawn.pos.Z), true)
 		status(string.format("Yendo a %s · %d m", spawn.name, math.floor(dSpawn)))
 	end
 end
@@ -1316,7 +1336,6 @@ local function tocarNPC(q)
 	return n
 end
 
--- punto al lado del NPC, nunca encima
 local function puntoJuntoANPC(npcPos, hrp)
 	local plano = Vector3.new(hrp.Position.X - npcPos.X, 0, hrp.Position.Z - npcPos.Z)
 	if plano.Magnitude < 1 then
@@ -1406,7 +1425,6 @@ local function esNuestroBoton(g)
 	return false
 end
 
--- clic de GUI solo con VirtualUser (sin cursor de ratón en móvil)
 local function clicBoton(g)
 	if not g then return false end
 	local p = g.AbsolutePosition + g.AbsoluteSize * 0.5
@@ -1470,36 +1488,6 @@ end
 
 local function qElegir()
 	local nivel = playerLevel()
-
-	local x, y, vis, txt, mob = leerTracker(true)
-	if vis and mob ~= "" then
-		local en = mobEN(txt)
-		local filtro = en and normalizar(en) or mob
-		local p = posDeMob(filtro)
-		local sp = nil
-		if not p then
-			sp = spawnDeMob(filtro)
-			if sp then p = sp.pos end
-		end
-		if p then
-			QF.spawn = { name = en or mob, nameN = filtro,
-				level = (sp and sp.level) or nivel, pos = p,
-				boss = false, key = "MISION|" .. filtro }
-			QF.meta = y
-			QF.aceptada = true
-			QF.mobFiltro = filtro
-			QF.fase = "matar"
-			Farm.spawn = QF.spawn
-			Farm.filtro = filtro
-			Farm.contar = true
-			reiniciarBajas()
-			Bajas.n = x
-			QF.prevX = x
-			QF.sinAvance = os.clock()
-			QF.sinTracker = os.clock()
-			return true
-		end
-	end
 
 	local sp = mejorSpawnNivel(nivel)
 	if not sp then
@@ -1565,7 +1553,7 @@ local function questTick()
 	end
 
 	if QF.fase == "buscarNPC" then
-		local q = npcCerca(QF.spawn.pos, 900)
+		local q = npcCerca(QF.spawn.pos, 1200)
 		if q then
 			QF.npc = q
 			QF.npcPos = q.pos
@@ -1614,21 +1602,22 @@ local function questTick()
 		aceptarDialogo()
 		task.wait(0.4)
 		local ax, ay, avis, atxt, amob = leerTracker(true)
-		local cambio = avis and ((not bvis) or atxt ~= btxt)
-		if cambio then
+
+		if avis and ay > 0 then
 			local en = mobEN(atxt)
 			local filtro = en and normalizar(en) or amob
+			local sp = spawnDeMob(filtro)
+			if not sp then
+				sp = spawnCercaDeNPC(QF.npcPos, playerLevel())
+				if sp then filtro = sp.nameN end
+			end
 			QF.meta = ay
 			QF.aceptada = true
 			QF.mobFiltro = filtro
 			local p = filtro ~= "" and posDeMob(filtro) or nil
-			local sp = nil
-			if not p then
-				sp = spawnDeMob(filtro)
-				if sp then p = sp.pos end
-			end
+			if not p and sp then p = sp.pos end
 			if p then
-				QF.spawn = { name = en or amob, nameN = filtro,
+				QF.spawn = { name = (sp and sp.name) or en or amob, nameN = filtro,
 					level = (sp and sp.level) or playerLevel(), pos = p,
 					boss = false, key = "MISION|" .. filtro }
 			end
@@ -1650,6 +1639,7 @@ local function questTick()
 			status("Misión entregada · nueva vuelta")
 			return
 		end
+
 		QF.intentos = QF.intentos + 1
 		if QF.intentos >= 12 then
 			IslasMalas[QF.spawn.key] = os.clock()
@@ -1753,6 +1743,7 @@ local function questTick()
 		return
 	end
 end
+
 --// ---------- cofres: tick ----------
 local Cofre = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge, patrulla = nil, patrullaAt = 0 }
 local Islas = { visitadas = {} }
