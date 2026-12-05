@@ -320,6 +320,74 @@ local function normalizar(s)
 	return (tostring(s or ""):lower():gsub("[^%a]", ""))
 end
 
+--// ---------- traductor ES -> EN (parche misiones) ----------
+local Traduccion = { mapa = nil, at = 0 }
+
+local function raizPalabra(w)
+	local n = tostring(w or ""):lower():gsub("[^%a]", "")
+	if #n > 5 and n:sub(-2) == "es" then return n:sub(1, -3) end
+	if #n > 4 and n:sub(-1) == "s" then return n:sub(1, -2) end
+	return n
+end
+
+local function raizFrase(s)
+	local partes = {}
+	for w in string.gmatch(tostring(s or ""), "[^%s]+") do
+		local n = raizPalabra(w)
+		if n ~= "" then partes[#partes+1] = n end
+	end
+	return table.concat(partes)
+end
+
+local function cargarTraduccion()
+	local mapa = {}
+	local loc = RS:FindFirstChild("Localization")
+	local data = loc and loc:FindFirstChild("Data")
+	local es = data and data:FindFirstChild("es")
+	if not es then return mapa end
+	for _, carpeta in ipairs(es:GetChildren()) do
+		if carpeta:IsA("Folder") then
+			for _, mod in ipairs(carpeta:GetChildren()) do
+				if mod:IsA("ModuleScript") then
+					local okM, t = pcall(require, mod)
+					if okM and type(t) == "table" then
+						for k, v in pairs(t) do
+							if type(k) == "string" and type(v) == "string" then
+								local enMob = string.match(k, "{number1}%s+(.+)$")
+								local esMob = string.match(v, "{number1}%s+(.+)$")
+								if enMob and esMob then
+									mapa[raizFrase(esMob)] = enMob
+								end
+								if not string.find(k, "{", 1, true) and not string.find(v, "{", 1, true) then
+									mapa[raizFrase(v)] = k
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return mapa
+end
+
+local function traducirMob(nombre)
+	if not nombre or nombre == "" then return nil end
+	if not Traduccion.mapa or os.clock() - Traduccion.at > 300 then
+		Traduccion.mapa = cargarTraduccion()
+		Traduccion.at = os.clock()
+	end
+	local r = raizFrase(nombre)
+	local en = Traduccion.mapa[r]
+	if en then return en end
+	for k, v in pairs(Traduccion.mapa) do
+		if #k > 5 and (string.find(k, r, 1, true) or string.find(r, k, 1, true)) then
+			return v
+		end
+	end
+	return nil
+end
+
 local function puntajeMob(n, m)
 	if m == nil or m == "" or n == "" then return 0 end
 	if n == m then return 4 end
@@ -331,7 +399,12 @@ end
 
 local function filtroOk(nameN, filtro)
 	if filtro == nil or filtro == "" then return true end
-	return puntajeMob(nameN, filtro) > 0
+	local a = raizFrase(nameN)
+	local b = raizFrase(filtro)
+	if a == b then return true end
+	if #a > #b and string.sub(a, 1, #b) == b and (#a - #b) <= 3 then return true end
+	if #b > #a and string.sub(b, 1, #a) == a and (#b - #a) <= 3 then return true end
+	return false
 end
 
 local function islaMala(key)
@@ -600,7 +673,6 @@ RunService.RenderStepped:Connect(function(dt)
 		Atasco.n = 0
 	end
 end)
-
 --// ---------- escaneo ----------
 local CARPETAS_NPC = { "NPCs", "Npcs", "NPC", "Npc" }
 
@@ -727,6 +799,20 @@ local function mejorSpawnNivel(nivel)
 	for _, s in ipairs(Scan.spawns) do
 		if not s.boss and s.level and s.level <= nivel and not islaMala(s.key) then
 			if not mejor or s.level > mejor.level then mejor = s end
+		end
+	end
+	return mejor
+end
+
+--// spawn del mob de la mision (por nombre, aunque no este cargado)
+local function spawnDeMob(filtro)
+	if filtro == nil or filtro == "" then return nil end
+	local mejor = nil
+	for _, s in ipairs(Scan.spawns) do
+		if not s.boss and filtroOk(s.nameN, filtro) then
+			if not mejor or (s.level or 0) > (mejor.level or 0) then
+				mejor = s
+			end
 		end
 	end
 	return mejor
@@ -1248,15 +1334,27 @@ end
 --// ---------- tracker ----------
 local PanelQ = { at = 0, x = 0, y = 0, vis = false, texto = "", mob = "" }
 
-local function mobDelTracker(texto)
+local function nombreMobTexto(texto)
 	if not texto or texto == "" then return "" end
 	local nombre = string.match(texto, "%d+%s+([^%(%)]+)%s*%(")
 	if not nombre then return "" end
 	nombre = nombre:gsub("^%s+", ""):gsub("%s+$", "")
 	nombre = nombre:gsub("^a%s+", ""):gsub("^los%s+", ""):gsub("^las%s+", "")
 		:gsub("^el%s+", ""):gsub("^la%s+", "")
-	if #nombre >= 3 then return normalizar(nombre) end
+	if #nombre >= 3 then return nombre end
 	return ""
+end
+
+local function mobDelTracker(texto)
+	local n = nombreMobTexto(texto)
+	if n == "" then return "" end
+	return normalizar(n)
+end
+
+local function mobEN(texto)
+	local n = nombreMobTexto(texto)
+	if n == "" then return nil end
+	return traducirMob(n)
 end
 
 local function leerTracker(forzar)
@@ -1375,16 +1473,24 @@ local function qElegir()
 
 	local x, y, vis, txt, mob = leerTracker(true)
 	if vis and mob ~= "" then
-		local p = posDeMob(mob)
+		local en = mobEN(txt)
+		local filtro = en and normalizar(en) or mob
+		local p = posDeMob(filtro)
+		local sp = nil
+		if not p then
+			sp = spawnDeMob(filtro)
+			if sp then p = sp.pos end
+		end
 		if p then
-			QF.spawn = { name = mob, nameN = mob, level = nivel, pos = p,
-				boss = false, key = "MISION|" .. mob }
+			QF.spawn = { name = en or mob, nameN = filtro,
+				level = (sp and sp.level) or nivel, pos = p,
+				boss = false, key = "MISION|" .. filtro }
 			QF.meta = y
 			QF.aceptada = true
-			QF.mobFiltro = mob
+			QF.mobFiltro = filtro
 			QF.fase = "matar"
 			Farm.spawn = QF.spawn
-			Farm.filtro = mob
+			Farm.filtro = filtro
 			Farm.contar = true
 			reiniciarBajas()
 			Bajas.n = x
@@ -1510,13 +1616,21 @@ local function questTick()
 		local ax, ay, avis, atxt, amob = leerTracker(true)
 		local cambio = avis and ((not bvis) or atxt ~= btxt)
 		if cambio then
+			local en = mobEN(atxt)
+			local filtro = en and normalizar(en) or amob
 			QF.meta = ay
 			QF.aceptada = true
-			QF.mobFiltro = amob
-			local p = amob ~= "" and posDeMob(amob) or nil
+			QF.mobFiltro = filtro
+			local p = filtro ~= "" and posDeMob(filtro) or nil
+			local sp = nil
+			if not p then
+				sp = spawnDeMob(filtro)
+				if sp then p = sp.pos end
+			end
 			if p then
-				QF.spawn = { name = amob, nameN = amob, level = playerLevel(), pos = p,
-					boss = false, key = "MISION|" .. amob }
+				QF.spawn = { name = en or amob, nameN = filtro,
+					level = (sp and sp.level) or playerLevel(), pos = p,
+					boss = false, key = "MISION|" .. filtro }
 			end
 			Farm.spawn = QF.spawn
 			reiniciarBajas()
@@ -1525,9 +1639,15 @@ local function questTick()
 			QF.sinAvance = ahora
 			QF.sinTracker = ahora
 			QF.fase = "matar"
-			Farm.filtro = amob
+			Farm.filtro = filtro
 			Farm.contar = true
-			status(string.format("Misión: %d/%d %s", ax, ay, amob ~= "" and amob or "?"))
+			status(string.format("Misión: %d/%d %s", ax, ay, filtro ~= "" and filtro or "?"))
+			return
+		elseif bvis and not avis then
+			QF.fase = "elegir"
+			Farm.contar = false
+			Combat.enRango = false
+			status("Misión entregada · nueva vuelta")
 			return
 		end
 		QF.intentos = QF.intentos + 1
@@ -1555,7 +1675,10 @@ local function questTick()
 		if vis then
 			QF.sinTracker = ahora
 			QF.meta = y
-			if mob ~= "" then QF.mobFiltro = mob end
+			if mob ~= "" then
+				local en = mobEN(txt)
+				QF.mobFiltro = en and normalizar(en) or mob
+			end
 			if x > Bajas.n then Bajas.n = x end
 			if x > QF.prevX then
 				QF.prevX = x
@@ -1577,11 +1700,16 @@ local function questTick()
 			return
 		end
 
-		if ahora - QF.sinAvance > 90 then
-			QF.fase = "elegir"
-			Farm.contar = false
-			Combat.enRango = false
-			status("La misión no avanza · nueva vuelta")
+		if ahora - QF.sinAvance > 240 then
+			QF.sinAvance = ahora
+			local en = mobEN(txt)
+			if en then QF.mobFiltro = normalizar(en) end
+			local sp = spawnDeMob(QF.mobFiltro)
+			if sp and QF.spawn then
+				QF.spawn.pos = sp.pos
+				Farm.spawn = QF.spawn
+			end
+			status("Sin avance · reubicando " .. (QF.mobFiltro ~= "" and QF.mobFiltro or "objetivo"))
 			return
 		end
 
@@ -1625,7 +1753,6 @@ local function questTick()
 		return
 	end
 end
-
 --// ---------- cofres: tick ----------
 local Cofre = { objetivo = nil, intentos = 0, lock = 0, mejorD = math.huge, patrulla = nil, patrullaAt = 0 }
 local Islas = { visitadas = {} }
