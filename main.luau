@@ -1436,6 +1436,26 @@ local function clicBoton(g)
 	return ok
 end
 
+local function clicEnPantalla(mundo)
+	local cam = WS.CurrentCamera
+	if not cam or not mundo then return false end
+	local sp, visible = cam:WorldToScreenPoint(mundo)
+	if not visible then return false end
+	local p = Vector2.new(sp.X, sp.Y)
+	pcall(function()
+		local VU = game:GetService("VirtualUser")
+		VU:CaptureController()
+		VU:ClickButton1(p)
+	end)
+	pcall(function()
+		local VIM = game:GetService("VirtualInputManager")
+		VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
+		task.wait(0.05)
+		VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
+	end)
+	return true
+end
+
 local function aceptarDialogo()
 	for _, g in ipairs(PG:GetDescendants()) do
 		if (g:IsA("TextButton") or g:IsA("ImageButton")) and g.Visible
@@ -1595,12 +1615,35 @@ local function questTick()
 		if ahora - QF.t < 2.5 then return end
 		QF.t = ahora
 		local bx, by, bvis, btxt = leerTracker(true)
+
+		local _, hrp2 = getChar()
+		if hrp2 and QF.npcPos and not State.seguro then
+			hrp2.CFrame = CFrame.new(QF.npcPos + Vector3.new(0, 3, 0))
+			Fly.pos = hrp2.Position
+			Fly.vel = Vector3.zero
+			task.wait(0.15)
+		end
+
 		tocarNPC(QF.npc)
+		task.wait(0.25)
+
+		local cabeza = QF.npc and QF.npc.model and QF.npc.model:FindFirstChild("Head")
+		local punto = (cabeza and cabeza.Position) or QF.npcPos
+		if punto then
+			clicEnPantalla(punto + Vector3.new(0, 1, 0))
+		end
+
+		task.wait(0.6)
+		local abierto = aceptarDialogo()
+		if not abierto then
+			if punto then clicEnPantalla(punto + Vector3.new(0, 1, 0)) end
+			task.wait(0.6)
+			abierto = aceptarDialogo()
+		end
+		task.wait(0.4)
+		if not abierto then aceptarDialogo() end
 		task.wait(0.5)
-		aceptarDialogo()
-		task.wait(0.4)
-		aceptarDialogo()
-		task.wait(0.4)
+
 		local ax, ay, avis, atxt, amob = leerTracker(true)
 
 		if avis and ay > 0 then
