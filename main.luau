@@ -11,6 +11,9 @@ local WS = workspace
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
+local Remotes = RS:FindFirstChild("Remotes")
+local CommF = Remotes and Remotes:FindFirstChild("CommF_")
+
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
 
@@ -1313,29 +1316,6 @@ local function npcCerca(pos, radio)
 	return mejor, mejorD
 end
 
-local function tocarNPC(q)
-	local c, hrp = getChar()
-	if not hrp or not q or not q.model or not q.model.Parent then return 0 end
-	local n = 0
-	for _, d in ipairs(q.model:GetDescendants()) do
-		if d:IsA("BasePart") then
-			if type(firetouchinterest) == "function" then
-				pcall(function() firetouchinterest(hrp, d, 0) end)
-				pcall(function() firetouchinterest(hrp, d, 1) end)
-			end
-			n = n + 1
-		elseif d:IsA("ProximityPrompt") then
-			pcall(function() fireproximityprompt(d) end)
-		elseif d:IsA("ClickDetector") then
-			if type(fireclickdetector) == "function" then
-				pcall(function() fireclickdetector(d) end)
-			end
-		end
-		if n > 40 then break end
-	end
-	return n
-end
-
 local function puntoJuntoANPC(npcPos, hrp)
 	local plano = Vector3.new(hrp.Position.X - npcPos.X, 0, hrp.Position.Z - npcPos.Z)
 	if plano.Magnitude < 1 then
@@ -1416,59 +1396,66 @@ local function leerTracker(forzar)
 	return 0, 0, false, "", ""
 end
 
-local function esNuestroBoton(g)
-	local p = g
-	while p do
-		if p.Name == "KAB_v88" then return true end
-		p = p.Parent
-	end
-	return false
+--// ---------- quests: StartQuest automatico ----------
+local QuestCache = { lista = nil, at = 0 }
+
+local function getCommF()
+	if CommF and CommF.Parent then return CommF end
+	local r = RS:FindFirstChild("Remotes")
+	CommF = r and r:FindFirstChild("CommF_")
+	return CommF
 end
 
-local function clicBoton(g)
-	if not g then return false end
-	local p = g.AbsolutePosition + g.AbsoluteSize * 0.5
-	local ok = pcall(function()
-		local VU = game:GetService("VirtualUser")
-		VU:CaptureController()
-		VU:ClickButton1(Vector2.new(p.X, p.Y))
-	end)
-	return ok
-end
-
-local function clicEnPantalla(mundo)
-	local cam = WS.CurrentCamera
-	if not cam or not mundo then return false end
-	local sp, visible = cam:WorldToScreenPoint(mundo)
-	if not visible then return false end
-	local p = Vector2.new(sp.X, sp.Y)
-	pcall(function()
-		local VU = game:GetService("VirtualUser")
-		VU:CaptureController()
-		VU:ClickButton1(p)
-	end)
-	pcall(function()
-		local VIM = game:GetService("VirtualInputManager")
-		VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, game, 1)
-		task.wait(0.05)
-		VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, game, 1)
-	end)
-	return true
-end
-
-local function aceptarDialogo()
-	for _, g in ipairs(PG:GetDescendants()) do
-		if (g:IsA("TextButton") or g:IsA("ImageButton")) and g.Visible
-			and g.AbsoluteSize.X > 4 and not esNuestroBoton(g) then
-			local t = string.lower(tostring(g.Text or "") .. " " .. tostring(g.Name or ""))
-			if string.find(t, "aceptar", 1, true) or string.find(t, "accept", 1, true)
-				or string.find(t, "comenzar", 1, true) or string.find(t, "start", 1, true) then
-				clicBoton(g)
-				return true
+local function cargarQuests()
+	if QuestCache.lista and os.clock() - QuestCache.at < 300 then return QuestCache.lista end
+	local out = {}
+	local mod = RS:FindFirstChild("Quests")
+	if mod then
+		local ok, t = pcall(require, mod)
+		if ok and type(t) == "table" then
+			local vistos = {}
+			local function rec(x)
+				if type(x) ~= "table" or vistos[x] then return end
+				vistos[x] = true
+				if type(x.Name) == "string" then
+					local lvl = x.Level or x.LevelReq or x.RequireLevel or x.Lvl or x.MinLevel or 0
+					out[#out+1] = { name = x.Name, level = tonumber(lvl) or 0 }
+				end
+				for k, v in pairs(x) do
+					if type(v) == "table" and k ~= "Name" then rec(v) end
+				end
 			end
+			rec(t)
 		end
 	end
-	return false
+	QuestCache.lista = out
+	QuestCache.at = os.clock()
+	return out
+end
+
+local function questPorNombre(nombre)
+	if not nombre or nombre == "" then return nil end
+	local lista = cargarQuests()
+	local f = raizFrase(nombre)
+	for _, q in ipairs(lista) do
+		if raizFrase(q.name) == f then return q end
+	end
+	for _, q in ipairs(lista) do
+		local r = raizFrase(q.name)
+		if #r > 4 and (string.find(r, f, 1, true) or string.find(f, r, 1, true)) then
+			return q
+		end
+	end
+	return nil
+end
+
+local function startQuest(nombre, nivel)
+	local rem = getCommF()
+	if not rem or not nombre or nombre == "" then return false end
+	local ok = pcall(function()
+		rem:InvokeServer("StartQuest", nombre, nivel)
+	end)
+	return ok
 end
 
 --// ---------- Sea ----------
@@ -1601,7 +1588,7 @@ local function questTick()
 			return
 		end
 		local d = distanciaAlNPC(QF.npcPos, hrp)
-		if d > 7 then
+		if d > 10 then
 			goTo(puntoJuntoANPC(QF.npcPos, hrp), true)
 			status(string.format("Al dador · %d m", math.floor(d)))
 			return
@@ -1612,43 +1599,40 @@ local function questTick()
 	end
 
 	if QF.fase == "pedir" then
-		if ahora - QF.t < 2.5 then return end
+		if ahora - QF.t < 1.2 then return end
 		QF.t = ahora
-		local bx, by, bvis, btxt = leerTracker(true)
 
-		local _, hrp2 = getChar()
-		if hrp2 and QF.npcPos and not State.seguro then
-			hrp2.CFrame = CFrame.new(QF.npcPos + Vector3.new(0, 3, 0))
-			Fly.pos = hrp2.Position
-			Fly.vel = Vector3.zero
-			task.wait(0.15)
+		local nombre = (QF.spawn and QF.spawn.name) or ""
+		local entrada = questPorNombre(nombre)
+		if not entrada then
+			local sp = spawnCercaDeNPC(QF.npcPos, playerLevel())
+			if sp then
+				nombre = sp.name
+				entrada = questPorNombre(nombre)
+			end
+		end
+		if entrada then nombre = entrada.name end
+
+		local niveles = {}
+		if entrada and entrada.level and entrada.level > 0 then niveles[#niveles+1] = entrada.level end
+		if QF.spawn and QF.spawn.level and QF.spawn.level > 0 then niveles[#niveles+1] = QF.spawn.level end
+		niveles[#niveles+1] = playerLevel()
+		niveles[#niveles+1] = 1
+
+		for _, niv in ipairs(niveles) do
+			startQuest(nombre, niv)
+			task.wait(0.4)
+			local _, _, avis = leerTracker(true)
+			if avis then break end
 		end
 
-		tocarNPC(QF.npc)
-		task.wait(0.25)
-
-		local cabeza = QF.npc and QF.npc.model and QF.npc.model:FindFirstChild("Head")
-		local punto = (cabeza and cabeza.Position) or QF.npcPos
-		if punto then
-			clicEnPantalla(punto + Vector3.new(0, 1, 0))
-		end
-
-		task.wait(0.6)
-		local abierto = aceptarDialogo()
-		if not abierto then
-			if punto then clicEnPantalla(punto + Vector3.new(0, 1, 0)) end
-			task.wait(0.6)
-			abierto = aceptarDialogo()
-		end
-		task.wait(0.4)
-		if not abierto then aceptarDialogo() end
-		task.wait(0.5)
-
+		task.wait(0.3)
 		local ax, ay, avis, atxt, amob = leerTracker(true)
 
 		if avis and ay > 0 then
 			local en = mobEN(atxt)
 			local filtro = en and normalizar(en) or amob
+			if filtro == "" and nombre ~= "" then filtro = normalizar(nombre) end
 			local sp = spawnDeMob(filtro)
 			if not sp then
 				sp = spawnCercaDeNPC(QF.npcPos, playerLevel())
@@ -1675,23 +1659,17 @@ local function questTick()
 			Farm.contar = true
 			status(string.format("Misión: %d/%d %s", ax, ay, filtro ~= "" and filtro or "?"))
 			return
-		elseif bvis and not avis then
-			QF.fase = "elegir"
-			Farm.contar = false
-			Combat.enRango = false
-			status("Misión entregada · nueva vuelta")
-			return
 		end
 
 		QF.intentos = QF.intentos + 1
-		if QF.intentos >= 12 then
+		if QF.intentos >= 10 then
 			IslasMalas[QF.spawn.key] = os.clock()
 			QF.fase = "elegir"
 			QF.npc = nil
 			QF.npcPos = nil
-			status("El dador no dio misión · otra isla")
+			status("No se pudo iniciar la misión · otra isla")
 		else
-			status(string.format("Pidiendo misión (%d/12)", QF.intentos))
+			status(string.format("Iniciando misión %s (%d/10)", nombre, QF.intentos))
 		end
 		return
 	end
@@ -1718,11 +1696,11 @@ local function questTick()
 				QF.sinAvance = ahora
 			end
 			if y > 0 and x >= y then
-				QF.fase = "cobrar"
+				QF.fase = "elegir"
 				QF.t = 0
 				Farm.contar = false
 				Combat.enRango = false
-				status("Misión completa · volviendo al dador")
+				status("Misión completa · nueva vuelta")
 				return
 			end
 		elseif ahora - QF.sinTracker > 25 then
@@ -1756,33 +1734,6 @@ local function questTick()
 		Farm.filtro = QF.mobFiltro
 		Farm.contar = true
 		farmTick()
-		return
-	end
-
-	if QF.fase == "cobrar" then
-		if not QF.npcPos or not QF.npc or not QF.npc.model.Parent then
-			QF.fase = "buscarNPC"
-			QF.t = ahora
-			return
-		end
-		local d = distanciaAlNPC(QF.npcPos, hrp)
-		if d > 7 then
-			goTo(puntoJuntoANPC(QF.npcPos, hrp), true)
-			status(string.format("Cobrando · %d m", math.floor(d)))
-			return
-		end
-		if ahora - QF.t >= 2.5 then
-			QF.t = ahora
-			tocarNPC(QF.npc)
-			task.wait(0.4)
-			aceptarDialogo()
-			task.wait(0.3)
-			local _, _, vis2 = leerTracker(true)
-			if not vis2 then
-				QF.fase = "elegir"
-				status("Recompensa cobrada · nueva misión")
-			end
-		end
 		return
 	end
 end
