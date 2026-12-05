@@ -17,7 +17,7 @@ local CommF = Remotes and Remotes:FindFirstChild("CommF_")
 local CONFIG = { FlyMin = 60, AtaqueCada = 0.1, Habilidad = 0.6,
 	RangoSpawn = 150, Altura = 45, Grupo = 45, RadioAtaque = 26 }
 
-local ALTURA_MOB = 5
+local ALTURA_MOB = 2
 local RAID_ALTURA_NUCLEO = 26
 local RAID_ALTURA_BOSS = 16
 
@@ -323,7 +323,7 @@ local function normalizar(s)
 	return (tostring(s or ""):lower():gsub("[^%a]", ""))
 end
 
---// ---------- traductor ES -> EN (parche misiones) ----------
+--// ---------- traductor ES -> EN ----------
 local Traduccion = { mapa = nil, at = 0 }
 
 local function raizPalabra(w)
@@ -1086,15 +1086,28 @@ local function ensureWeapon()
 	end
 end
 
+local function clicAtaque()
+	pcall(function()
+		local VU = game:GetService("VirtualUser")
+		VU:CaptureController()
+		VU:Button1Down(Vector2.new(1280, 672))
+		VU:Button1Up(Vector2.new(1280, 672))
+	end)
+end
+
 local function golpe(parte)
-	if not parte or not regAtk or not regHit then return false end
+	if not parte then return false end
 	if State.seguro then
 		if os.clock() - Combat.lastGolpe < 0.34 then return false end
 		Combat.lastGolpe = os.clock()
 	end
-	comboN = comboN % 4 + 1
-	pcall(function() regAtk:FireServer((comboN == 4) and 0.9 or 0.4, comboN) end)
-	pcall(function() regHit:FireServer(parte, {}, nil, "") end)
+	if regAtk and regHit then
+		comboN = comboN % 4 + 1
+		pcall(function() regAtk:FireServer((comboN == 4) and 0.9 or 0.4, comboN) end)
+		pcall(function() regHit:FireServer(parte, {}, nil, "") end)
+		return true
+	end
+	clicAtaque()
 	return true
 end
 
@@ -1134,20 +1147,20 @@ local function engage(e)
 
 	local cabeza = e.model:FindFirstChild("Head")
 	local base = (cabeza and cabeza:IsA("BasePart")) and cabeza.Position or e.hrp.Position
-	local punto = base + Vector3.new(0, 3, 0)
+	local punto = base + Vector3.new(0, 2, 0)
 	local plano = Vector3.new(base.X - hrp.Position.X, 0, base.Z - hrp.Position.Z)
 	local distPlano = plano.Magnitude
 
 	if distPlano > 80 then
 		Combat.enRango = false
-		goTo(Vector3.new(base.X, base.Y + 8, base.Z), true)
+		goTo(Vector3.new(base.X, base.Y + 6, base.Z), true)
 		return
 	end
 
 	goTo(punto, true)
 
 	local d3 = (punto - hrp.Position).Magnitude
-	Combat.enRango = d3 <= 16
+	Combat.enRango = d3 <= 14
 
 	local dir = plano
 	if dir.Magnitude > 0.1 then Fly.dir = dir.Unit end
@@ -1180,7 +1193,7 @@ end
 
 local QF = { fase = "elegir", spawn = nil, npc = nil, npcPos = nil, meta = 8, aceptada = false,
 	t = 0, intentos = 0, sinAvance = 0, prevX = 0, mobFiltro = "", sinTracker = 0,
-	ultimo = "", questNombre = "", questNivel = 0 }
+	ultimo = "", questGrupo = "", questNum = 0 }
 
 --// ---------- farmeo ----------
 local Farm = { spawn = nil, enemy = nil, arrived = nil, filtro = "", contar = false }
@@ -1232,13 +1245,13 @@ local function farmTick()
 		end
 		local g = groundAt(spawn.pos)
 		local gy = (g and g.Y > 2) and g.Y or spawn.pos.Y
-		goTo(Vector3.new(spawn.pos.X, gy + 6, spawn.pos.Z), true)
+		goTo(Vector3.new(spawn.pos.X, gy + 4, spawn.pos.Z), true)
 		status(string.format("Esperando %s · %d m", spawn.name, math.floor(dSpawn)))
 	else
 		Farm.arrived = nil
 		local g = groundAt(spawn.pos)
 		local gy = (g and g.Y > 2) and g.Y or spawn.pos.Y
-		goTo(Vector3.new(spawn.pos.X, gy + 8, spawn.pos.Z), true)
+		goTo(Vector3.new(spawn.pos.X, gy + 6, spawn.pos.Z), true)
 		status(string.format("Yendo a %s · %d m", spawn.name, math.floor(dSpawn)))
 	end
 end
@@ -1387,7 +1400,7 @@ local function leerTracker(forzar)
 	return 0, 0, false, "", ""
 end
 
---// ---------- quests: StartQuest automatico ----------
+--// ---------- quests: grupo + numero ----------
 local QuestCache = { lista = nil, at = 0 }
 
 local function getCommF()
@@ -1409,9 +1422,7 @@ local function cargarQuests()
 				if type(x) ~= "table" or vistos[x] then return end
 				vistos[x] = true
 				if type(x.Name) == "string" then
-					local lvl = x.Level or x.LevelReq or x.RequireLevel or x.RequiredLevel
-						or x.ReqLevel or x.MinLevel or x.Lvl or x.QuestLevel or 0
-					out[#out+1] = { name = x.Name, level = tonumber(lvl) or 0, key = clave }
+					out[#out+1] = { name = x.Name, key = clave }
 				end
 				for k, v in pairs(x) do
 					if type(v) == "table" and k ~= "Name" then
@@ -1603,59 +1614,26 @@ local function questTick()
 				entrada = questPorNombre(nombre)
 			end
 		end
-		if entrada and entrada.name then nombre = entrada.name end
 
-		local nombres = {}
-		local function pushN(n)
-			if type(n) ~= "string" or n == "" then return end
-			for _, x in ipairs(nombres) do if x == n then return end end
-			nombres[#nombres+1] = n
-		end
-		if QF.questNombre ~= "" then pushN(QF.questNombre) end
-		pushN(nombre)
-		pushN((nombre:gsub("%s+", "")))
+		local grupo, num = nil, nil
 		if entrada and entrada.key then
-			pushN((entrada.key:gsub("%.", "")))
-			pushN(entrada.key)
+			grupo, num = string.match(entrada.key, "^(.-)%.(%d+)$")
 		end
+		if not grupo then
+			grupo = nombre
+			num = 1
+		end
+		QF.questGrupo = grupo
+		QF.questNum = tonumber(num) or 1
 
-		local niveles = {}
-		local function pushL(v)
-			v = tonumber(v)
-			if not v or v <= 0 then return end
-			for _, x in ipairs(niveles) do if x == v then return end end
-			niveles[#niveles+1] = v
-		end
-		if QF.questNivel and QF.questNivel > 0 then pushL(QF.questNivel) end
-		if entrada then pushL(entrada.level) end
-		if QF.spawn and QF.spawn.level then
-			pushL(QF.spawn.level - 25)
-			pushL(QF.spawn.level)
-		end
-		pushL(playerLevel())
+		task.spawn(function()
+			local ok, res = pcall(function()
+				return rem:InvokeServer("StartQuest", grupo, QF.questNum)
+			end)
+			QF.ultimo = ok and ("ok " .. tostring(res)) or ("err " .. tostring(res))
+		end)
+		task.wait(0.7)
 
-		local hallado = false
-		for _, nom in ipairs(nombres) do
-			for _, niv in ipairs(niveles) do
-				task.spawn(function()
-					local ok, res = pcall(function()
-						return rem:InvokeServer("StartQuest", nom, niv)
-					end)
-					QF.ultimo = ok and ("ok " .. tostring(res)) or ("err " .. tostring(res))
-				end)
-				task.wait(0.3)
-				local _, _, avis = leerTracker(true)
-				if avis then
-					QF.questNombre = nom
-					QF.questNivel = niv
-					hallado = true
-					break
-				end
-			end
-			if hallado then break end
-		end
-
-		task.wait(0.3)
 		local ax, ay, avis, atxt, amob = leerTracker(true)
 
 		if avis and ay > 0 then
@@ -1691,14 +1669,15 @@ local function questTick()
 		end
 
 		QF.intentos = QF.intentos + 1
-		if QF.intentos >= 10 then
+		if QF.intentos >= 6 then
 			IslasMalas[QF.spawn.key] = os.clock()
 			QF.fase = "elegir"
 			QF.npc = nil
 			QF.npcPos = nil
 			status("No se pudo iniciar · " .. tostring(QF.ultimo))
 		else
-			status(string.format("Iniciando %s (%d/10) · %s", nombre, QF.intentos, tostring(QF.ultimo)))
+			status(string.format("Quest %s %s (%d/6) · %s",
+				tostring(grupo), tostring(num), QF.intentos, tostring(QF.ultimo)))
 		end
 		return
 	end
@@ -2879,7 +2858,7 @@ local function tick()
 		if Raid.nucleo and Raid.nucleo ~= "-" then raidTxt = raidTxt .. " · núcleo " .. Raid.nucleo end
 		if Raid.enemy then raidTxt = raidTxt .. " · " .. Raid.enemy.name end
 		diagLabel.Text = string.format(
-			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nEvento: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nQuest: %s\nVuelo: %s\nError: %s",
+			"Latido: %d\nNivel: %d\nMar: %d\nSpawns: %d\nMobs vivos: %d\nNPCs: %d\nRaid: %s\nEvento: %s\nSeguro: %s\nFase: %s\nIsla: %s\nNPC: %s\nSiguiente: %s\nMisión: %s\nMob misión: %s\nBajas: %d/%d\nTracker: %s\nQuest: %s %s\nVuelo: %s\nError: %s",
 			latido, nivel, seaActual(), #Scan.spawns, #Scan.enemies, #NPCs.lista,
 			raidTxt, Eventos.nombre, State.seguro and "SI" or "no",
 			QF.fase, sp, npcN, sigTxt,
@@ -2887,7 +2866,7 @@ local function tick()
 			(mob ~= "" and mob or "-"),
 			Bajas.n, QF.meta,
 			(txt ~= "" and txt:sub(1, 30) or "-"),
-			tostring(QF.ultimo),
+			tostring(QF.questGrupo), tostring(QF.questNum),
 			Fly.on and "activo" or "off", lastError)
 	end
 end
